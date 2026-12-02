@@ -169,6 +169,10 @@ func NewAgentInstance(
 	sessionsDir := filepath.Join(workspace, "sessions")
 	sessions := initSessionStore(sessionsDir)
 
+	if cfg.Agents.Defaults.ContextManager == "vcc" {
+		registerTool(tools.NewVCCRecallTool(sessionsDir))
+	}
+
 	contextBuilder := NewContextBuilder(workspace).
 		WithSplitOnMarker(cfg.Agents.Defaults.SplitOnMarker)
 
