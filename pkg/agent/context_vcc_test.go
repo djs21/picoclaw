@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/sipeed/picoclaw/pkg/memory"
 	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/session"
 )
 
 // ---------------------------------------------------------------------------
@@ -178,5 +181,103 @@ func TestVCCClear_EmptiesSession(t *testing.T) {
 	}
 	if resp.Summary != "" {
 		t.Fatalf("expected empty summary after clear, got %q", resp.Summary)
+	}
+}
+
+func TestVCCCompact_PreservesJSONLTranscriptOnDisk(t *testing.T) {
+	cleanup := resetCMRegistry()
+	defer cleanup()
+	if err := RegisterContextManager("vcc", newVCCContextManager); err != nil {
+		t.Fatalf("register vcc: %v", err)
+	}
+
+	dir := t.TempDir()
+	store, err := memory.NewJSONLStore(dir)
+	if err != nil {
+		t.Fatalf("NewJSONLStore: %v", err)
+	}
+	defer store.Close()
+
+	cfg := testConfig(t)
+	cfg.Agents.Defaults.ContextManager = "vcc"
+	al := newCMTestAgentLoop(cfg)
+	cm, ok := al.contextManager.(*vccContextManager)
+	if !ok {
+		t.Fatalf("expected *vccContextManager, got %T", al.contextManager)
+	}
+
+	agent := al.registry.GetDefaultAgent()
+	agent.Sessions = session.NewJSONLBackend(store)
+
+	sessionKey := "vcc-jsonl-persist"
+	vccStoreSession(t, al, sessionKey)
+	if err := agent.Sessions.Save(sessionKey); err != nil {
+		t.Fatalf("initial save: %v", err)
+	}
+
+	files, err := filepath.Glob(filepath.Join(dir, "*.jsonl"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("expected 1 jsonl file in %s, got %v (err=%v)", dir, files, err)
+	}
+	jsonlPath := files[0]
+
+	readLines := func() []string {
+		t.Helper()
+		raw, err := os.ReadFile(jsonlPath)
+		if err != nil {
+			t.Fatalf("read %s: %v", jsonlPath, err)
+		}
+		trimmed := strings.TrimSpace(string(raw))
+		if trimmed == "" {
+			return nil
+		}
+		return strings.Split(trimmed, "\n")
+	}
+
+	beforeLines := readLines()
+	if len(beforeLines) < 2 {
+		t.Fatalf("expected at least 2 jsonl lines before compact, got %d", len(beforeLines))
+	}
+
+	if err := cm.Compact(context.Background(), &CompactRequest{
+		SessionKey: sessionKey,
+		Reason:     ContextCompressReasonSummarize,
+	}); err != nil {
+		t.Fatalf("compact: %v", err)
+	}
+
+	if hist := agent.Sessions.GetHistory(sessionKey); len(hist) != 0 {
+		t.Fatalf("expected empty GetHistory after compact, got %d", len(hist))
+	}
+
+	afterCompactRaw, err := os.ReadFile(jsonlPath)
+	if err != nil {
+		t.Fatalf("read after compact: %v", err)
+	}
+	afterCompactContent := string(afterCompactRaw)
+	if !strings.Contains(afterCompactContent, "Fix the login bug") || !strings.Contains(afterCompactContent, "I will fix it now") {
+		t.Fatalf("expected original transcript messages to remain on disk after compact, got:\n%s", afterCompactContent)
+	}
+	afterCompactLines := readLines()
+	if len(afterCompactLines) < len(beforeLines) {
+		t.Fatalf("expected jsonl line count >= %d after compact, got %d", len(beforeLines), len(afterCompactLines))
+	}
+
+	agent.Sessions.AddFullMessage(sessionKey, providers.Message{Role: "user", Content: "Follow-up message"})
+	if err := agent.Sessions.Save(sessionKey); err != nil {
+		t.Fatalf("save after append: %v", err)
+	}
+
+	afterAppendRaw, err := os.ReadFile(jsonlPath)
+	if err != nil {
+		t.Fatalf("read after append: %v", err)
+	}
+	afterAppendContent := string(afterAppendRaw)
+	if !strings.Contains(afterAppendContent, "Fix the login bug") || !strings.Contains(afterAppendContent, "Follow-up message") {
+		t.Fatalf("expected both old and new messages on disk after append, got:\n%s", afterAppendContent)
+	}
+	afterAppendLines := readLines()
+	if len(afterAppendLines) <= len(afterCompactLines) {
+		t.Fatalf("expected jsonl line count to increase after append (%d -> %d)", len(afterCompactLines), len(afterAppendLines))
 	}
 }

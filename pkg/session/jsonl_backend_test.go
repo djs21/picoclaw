@@ -2,6 +2,9 @@ package session_test
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
@@ -319,5 +322,65 @@ func TestJSONLBackend_EnsureSessionMetadata_DoesNotOverwriteNonEmptyCanonicalHis
 	history := b.GetHistory(canonicalKey)
 	if len(history) != 1 || history[0].Content != "current canonical history" {
 		t.Fatalf("canonical history overwritten: %+v", history)
+	}
+}
+
+func TestJSONLBackend_SaveDoesNotReclaim_CompactHistoryReclaims(t *testing.T) {
+	dir := t.TempDir()
+	store, err := memory.NewJSONLStore(dir)
+	if err != nil {
+		t.Fatalf("NewJSONLStore: %v", err)
+	}
+	defer store.Close()
+
+	b := session.NewJSONLBackend(store)
+	key := "reclaim-test"
+	b.AddMessage(key, "user", "msg 1")
+	b.AddMessage(key, "assistant", "msg 2")
+	b.AddMessage(key, "user", "msg 3")
+
+	files, err := filepath.Glob(filepath.Join(dir, "*.jsonl"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("expected 1 jsonl file in %s, got %v (err=%v)", dir, files, err)
+	}
+	jsonlPath := files[0]
+
+	countLines := func() int {
+		t.Helper()
+		raw, err := os.ReadFile(jsonlPath)
+		if err != nil {
+			t.Fatalf("read %s: %v", jsonlPath, err)
+		}
+		trimmed := strings.TrimSpace(string(raw))
+		if trimmed == "" {
+			return 0
+		}
+		return len(strings.Split(trimmed, "\n"))
+	}
+
+	beforeLines := countLines()
+	b.TruncateHistory(key, 1)
+	if err := b.Save(key); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+
+	afterSaveLines := countLines()
+	if afterSaveLines < beforeLines {
+		t.Fatalf("Save should not reclaim lines: before=%d, afterSave=%d", beforeLines, afterSaveLines)
+	}
+	if hist := b.GetHistory(key); len(hist) != 1 || hist[0].Content != "msg 3" {
+		t.Fatalf("unexpected GetHistory after TruncateHistory+Save: %+v", hist)
+	}
+
+	if err := b.CompactHistory(); err != nil {
+		t.Fatalf("CompactHistory: %v", err)
+	}
+
+	afterCompactLines := countLines()
+	if afterCompactLines >= afterSaveLines {
+		t.Fatalf("CompactHistory should reclaim lines: afterSave=%d, afterCompact=%d", afterSaveLines, afterCompactLines)
+	}
+	if hist := b.GetHistory(key); len(hist) != 1 || hist[0].Content != "msg 3" {
+		t.Fatalf("GetHistory changed after CompactHistory: %+v", hist)
 	}
 }
