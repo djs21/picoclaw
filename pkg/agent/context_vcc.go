@@ -92,7 +92,12 @@ func (m *vccContextManager) Compact(_ context.Context, req *CompactRequest) erro
 		offset = provider.HistoryOffset(req.SessionKey)
 	}
 
-	summary, err := compileVCC(history, agent.Sessions.GetSummary(req.SessionKey), offset)
+	recallNote := vcc.TRANSCRIPT_NOTE
+	if agent.Tools != nil && agent.Tools.HasRegistered("vcc_recall") {
+		recallNote = vcc.RECALL_NOTE
+	}
+
+	summary, err := compileVCC(history, agent.Sessions.GetSummary(req.SessionKey), offset, recallNote)
 	if err != nil {
 		return err
 	}
@@ -101,7 +106,7 @@ func (m *vccContextManager) Compact(_ context.Context, req *CompactRequest) erro
 	}
 
 	if req.Reason == ContextCompressReasonRetry && req.Budget > 0 {
-		summary = fitSummaryToBudget(summary, history, agent.Sessions.GetSummary(req.SessionKey), req.Budget, offset)
+		summary = fitSummaryToBudget(summary, history, agent.Sessions.GetSummary(req.SessionKey), req.Budget, offset, recallNote)
 	}
 
 	agent.Sessions.SetSummary(req.SessionKey, summary)
@@ -191,7 +196,7 @@ func buildSourceIndices(offset, count int) []int {
 	return indices
 }
 
-func compileVCC(history []providers.Message, previous string, offset int) (string, error) {
+func compileVCC(history []providers.Message, previous string, offset int, recallNote string) (string, error) {
 	msgs, err := providerMessagesToMaps(history)
 	if err != nil {
 		return "", err
@@ -200,10 +205,11 @@ func compileVCC(history []providers.Message, previous string, offset int) (strin
 		Messages:        msgs,
 		PreviousSummary: previous,
 		SourceIndices:   buildSourceIndices(offset, len(msgs)),
+		RecallNote:      recallNote,
 	}), nil
 }
 
-func fitSummaryToBudget(summary string, history []providers.Message, previous string, budget int, offset int) string {
+func fitSummaryToBudget(summary string, history []providers.Message, previous string, budget int, offset int, recallNote string) string {
 	estimate := func(s string) int {
 		return vcc.EstimateTokensFromChars(len([]rune(s)))
 	}
@@ -214,7 +220,7 @@ func fitSummaryToBudget(summary string, history []providers.Message, previous st
 	for len(workingHistory) > 1 && estimate(workingSummary) > budget {
 		workingHistory = workingHistory[1:]
 		workingOffset++
-		next, err := compileVCC(workingHistory, previous, workingOffset)
+		next, err := compileVCC(workingHistory, previous, workingOffset, recallNote)
 		if err != nil || next == "" {
 			break
 		}

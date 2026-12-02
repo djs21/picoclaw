@@ -19,6 +19,10 @@ type CompileInput struct {
 
 	// FileOps is an optional hook-provided file activity tracker.
 	FileOps FileOps
+
+	// RecallNote is an optional trailing note appended after SECTION_SEPARATOR.
+	// When empty, no trailing note is appended.
+	RecallNote string
 }
 
 // Compile runs the deterministic VCC pipeline and returns a compact,
@@ -43,5 +47,9 @@ func Compile(input CompileInput) string {
 	if merged == "" {
 		return ""
 	}
-	return wrapLongLines(merged, TUI_SAFE_LINE_CHARS) + SECTION_SEPARATOR + RECALL_NOTE
+	out := wrapLongLines(merged, TUI_SAFE_LINE_CHARS)
+	if input.RecallNote != "" {
+		out += SECTION_SEPARATOR + input.RecallNote
+	}
+	return out
 }
