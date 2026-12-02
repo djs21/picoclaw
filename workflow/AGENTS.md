@@ -77,6 +77,11 @@ block). This doc owns `.orcflow/policy.yaml`, `.orcflow/local.yaml`,
   the orc merges the worker's worktree branch before `orcflow run` reaches the
   verify step. `orcflow` never commits; the orc commits on the bead branch, merges
   with `--no-ff`, then lets `orcflow` verify and close.
+- A report with a `BEAD:` line makes `orcflow` verify that bead on its next step,
+  and acceptance can pass on `main` even when the branch is not merged (the new
+  tests simply do not exist yet). Treat `merged == verified`: never leave a
+  report unmerged when running orcflow. If a bead is closed this way, reopen it,
+  merge, re-run acceptance, then close again so the audit trail stays honest.
 - Use `orcflow run --max-steps N` as a bounded dispatcher/verifier. An unbounded
   run blocks on the mailbox socket until a report or the stall budget expires.
 
