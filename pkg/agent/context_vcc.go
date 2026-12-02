@@ -90,7 +90,7 @@ func (m *vccContextManager) Compact(_ context.Context, req *CompactRequest) erro
 	}
 
 	agent.Sessions.SetSummary(req.SessionKey, summary)
-	agent.Sessions.SetHistory(req.SessionKey, []providers.Message{})
+	agent.Sessions.TruncateHistory(req.SessionKey, 0)
 	if err := agent.Sessions.Save(req.SessionKey); err != nil {
 		return fmt.Errorf("vcc compact: save session: %w", err)
 	}

@@ -192,12 +192,22 @@ func (b *JSONLBackend) TruncateHistory(key string, keepLast int) {
 	}
 }
 
-// Save persists session state. Since the JSONL store fsyncs every write
-// immediately, the data is already durable. Save runs compaction to reclaim
-// space from logically truncated messages (no-op when there are none).
-func (b *JSONLBackend) Save(key string) error {
-	key = b.resolveSessionKey(key)
-	return b.store.Compact(context.Background(), key)
+// Save is a durability barrier. Since the JSONL store fsyncs every append
+// immediately, the data is already durable; Save does not reclaim space from
+// logically truncated messages (use CompactHistory for explicit maintenance).
+func (b *JSONLBackend) Save(_ string) error {
+	return nil
+}
+
+// CompactHistory explicitly reclaims disk space from logically truncated
+// messages across all sessions. Intended for manual/maintenance use only.
+func (b *JSONLBackend) CompactHistory() error {
+	for _, key := range b.ListSessions() {
+		if err := b.store.Compact(context.Background(), key); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Close releases resources held by the underlying store.
