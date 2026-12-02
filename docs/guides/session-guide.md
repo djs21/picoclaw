@@ -131,6 +131,15 @@ You usually do not need a special workaround for Telegram forums.
 `summarize_message_threshold` and `summarize_token_percent` apply inside each session independently.
 If you create smaller sessions, summarization also happens on smaller per-session histories.
 
+### Summary vs. raw transcript
+
+Compaction updates the active context window without deleting the underlying JSONL transcript:
+
+- `TruncateHistory` preserves existing JSONL lines (append-only) and advances `HistoryOffset`, keeping `#N` line references stable.
+- `JSONLBackend.Save` acts only as a durability barrier and does not reclaim disk space.
+- `JSONLBackend.CompactHistory()` is the only explicit reclaim path; it rewrites the file and removes recallable history.
+- `vcc_recall` reads only the current session's transcript.
+
 ## Common Recipes
 
 ### One shared assistant per group or direct chat

@@ -152,7 +152,7 @@ Example clean web policy:
 | `agents.defaults.context_manager` | string | `"legacy"` | Context manager implementation: `"legacy"` (hardcoded fallback), `"seahorse"` (SQLite-backed, platform-gated), or `"vcc"` (deterministic VCC conversation compiler). Unknown names silently fall back to `legacy`. |
 | `agents.defaults.context_manager_config` | object | `{}` | Implementation-specific settings. For `"vcc"` no special settings are required; defaults come from `vcc.Settings`. |
 
-The `"vcc"` context manager is the deterministic VCC conversation compiler: it makes **zero LLM calls**, has **flat cost**, merges sticky sections across compactions, and emits `Use vcc_recall ...` notes instead of relying on an LLM to summarize.
+The `"vcc"` context manager is the deterministic VCC conversation compiler: it makes **zero LLM calls**, has **flat cost**, and merges sticky sections across compactions. Instead of relying on an LLM to summarize, it emits `vcc_recall` notes referencing `#N` (0-based JSONL line indices) for messages dropped from active context. The `vcc_recall` tool is registered automatically only when `agents.defaults.context_manager` is `"vcc"`. Session JSONL transcripts are append-only during compaction (`TruncateHistory` advances `HistoryOffset` without deleting lines), so `#N` references remain stable for recall.
 
 Example:
 
