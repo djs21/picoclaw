@@ -27,6 +27,10 @@ type aliasPromotingStore interface {
 	PromoteAliasHistory(ctx context.Context, sessionKey string, scope json.RawMessage, aliases []string) (bool, error)
 }
 
+type historyOffsetStore interface {
+	HistoryOffset(ctx context.Context, sessionKey string) (int, error)
+}
+
 // MetadataAwareSessionStore exposes structured session metadata operations.
 type MetadataAwareSessionStore interface {
 	EnsureSessionMetadata(sessionKey string, scope *SessionScope, aliases []string)
@@ -37,6 +41,21 @@ type MetadataAwareSessionStore interface {
 // NewJSONLBackend wraps a memory.Store for use as a SessionStore.
 func NewJSONLBackend(store memory.Store) *JSONLBackend {
 	return &JSONLBackend{store: store}
+}
+
+// HistoryOffset returns the number of leading JSONL lines skipped by truncation,
+// or 0 if the underlying store does not support HistoryOffset.
+func (b *JSONLBackend) HistoryOffset(sessionKey string) int {
+	offsetStore, ok := b.store.(historyOffsetStore)
+	if !ok {
+		return 0
+	}
+	offset, err := offsetStore.HistoryOffset(context.Background(), b.resolveSessionKey(sessionKey))
+	if err != nil {
+		log.Printf("session: history offset: %v", err)
+		return 0
+	}
+	return offset
 }
 
 func (b *JSONLBackend) resolveSessionKey(sessionKey string) string {

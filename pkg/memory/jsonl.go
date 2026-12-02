@@ -86,23 +86,32 @@ func (s *JSONLStore) sessionLock(key string) *sync.Mutex {
 }
 
 func (s *JSONLStore) jsonlPath(key string) string {
-	return filepath.Join(s.dir, sanitizeKey(key)+".jsonl")
+	return SessionJSONLPath(s.dir, key)
 }
 
 func (s *JSONLStore) metaPath(key string) string {
-	return filepath.Join(s.dir, sanitizeKey(key)+".meta.json")
+	return filepath.Join(s.dir, SessionFileBase(key)+".meta.json")
 }
 
-// sanitizeKey converts a session key to a safe filename component.
+// SessionFileBase converts a session key to a safe filename base (without extension).
 // Mirrors pkg/session.sanitizeFilename so that migration paths match.
 // Replaces ':' with '_' (session key separator) and '/' and '\' with '_'
 // so composite IDs (e.g. Telegram forum "chatID/threadID", Slack "channel/thread_ts")
 // do not create subdirectories or break on Windows.
-func sanitizeKey(key string) string {
+func SessionFileBase(key string) string {
 	s := strings.ReplaceAll(key, ":", "_")
 	s = strings.ReplaceAll(s, "/", "_")
 	s = strings.ReplaceAll(s, "\\", "_")
 	return s
+}
+
+// SessionJSONLPath returns the full path to a session's JSONL file in dir.
+func SessionJSONLPath(dir, key string) string {
+	return filepath.Join(dir, SessionFileBase(key)+".jsonl")
+}
+
+func sanitizeKey(key string) string {
+	return SessionFileBase(key)
 }
 
 // readMeta loads the metadata file for a session.
@@ -706,6 +715,20 @@ func (s *JSONLStore) SetSummary(
 	meta.UpdatedAt = now
 
 	return s.writeMeta(sessionKey, meta)
+}
+
+// HistoryOffset returns the number of leading JSONL lines skipped by truncation.
+// Returns 0, nil if no metadata file exists.
+func (s *JSONLStore) HistoryOffset(_ context.Context, sessionKey string) (int, error) {
+	l := s.sessionLock(sessionKey)
+	l.Lock()
+	defer l.Unlock()
+
+	meta, err := s.readMeta(sessionKey)
+	if err != nil {
+		return 0, err
+	}
+	return meta.Skip, nil
 }
 
 func (s *JSONLStore) TruncateHistory(
