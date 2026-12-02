@@ -21,6 +21,7 @@ VERIFIKASI:
 go test -tags goolm,stdjson ./pkg/vcc/...
 
 LAPOR:
+Wajib: baris pertama isi laporan harus `BEAD: picoclaw-zrz` (dibaca orcflow untuk verifikasi + close).
 orcmail report "[picoclaw-zrz] recall core selesai" --file <laporan>.md
 
 BATAS KEWENANGAN: worker TIDAK commit, TIDAK push, TIDAK menutup bead. Serahkan

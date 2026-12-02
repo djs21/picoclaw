@@ -16,6 +16,7 @@ VERIFIKASI:
 ./scripts/lint-docs.sh
 
 LAPOR:
+Wajib: baris pertama isi laporan harus `BEAD: picoclaw-crm` (dibaca orcflow untuk verifikasi + close).
 orcmail report "[picoclaw-crm] docs recall selesai" --file <laporan>.md
 
 BATAS KEWENANGAN: worker TIDAK commit, TIDAK push, TIDAK menutup bead. Serahkan

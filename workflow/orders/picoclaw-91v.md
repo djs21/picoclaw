@@ -23,6 +23,7 @@ VERIFIKASI:
 go test -tags goolm,stdjson ./pkg/memory/... ./pkg/agent/...
 
 LAPOR:
+Wajib: baris pertama isi laporan harus `BEAD: picoclaw-91v` (dibaca orcflow untuk verifikasi + close).
 orcmail report "[picoclaw-91v] transkrip tetap di disk" --file <laporan>.md
 Sertakan output verifikasi dan bukti bahwa tes gagal bila SetHistory dikembalikan.
 

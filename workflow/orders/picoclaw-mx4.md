@@ -19,6 +19,7 @@ VERIFIKASI:
 go test -tags goolm,stdjson ./pkg/tools/... ./pkg/agent/... ./pkg/vcc/...
 
 LAPOR:
+Wajib: baris pertama isi laporan harus `BEAD: picoclaw-mx4` (dibaca orcflow untuk verifikasi + close).
 orcmail report "[picoclaw-mx4] vcc_recall terdaftar (lazy)" --file <laporan>.md
 
 BATAS KEWENANGAN: worker TIDAK commit, TIDAK push, TIDAK menutup bead. Serahkan

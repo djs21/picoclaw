@@ -21,6 +21,7 @@ go test -tags goolm,stdjson ./pkg/vcc/... ./pkg/agent/... ./pkg/tools/...
 Buktikan guard gagal bila nama tool di note diubah menjadi nama fiktif.
 
 LAPOR:
+Wajib: baris pertama isi laporan harus `BEAD: picoclaw-gmd` (dibaca orcflow untuk verifikasi + close).
 orcmail report "[picoclaw-gmd] note hanya menyebut tool nyata" --file <laporan>.md
 
 BATAS KEWENANGAN: worker TIDAK commit, TIDAK push, TIDAK menutup bead. Serahkan

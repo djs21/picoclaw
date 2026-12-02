@@ -16,6 +16,7 @@ VERIFIKASI:
 grep -q vcc_recall pkg/tools/AGENTS.md && grep -q TruncateHistory pkg/agent/AGENTS.md
 
 LAPOR:
+Wajib: baris pertama isi laporan harus `BEAD: picoclaw-re8` (dibaca orcflow untuk verifikasi + close).
 orcmail report "[picoclaw-re8] kontrak DOX tercatat" --file <laporan>.md
 
 BATAS KEWENANGAN: worker TIDAK commit, TIDAK push, TIDAK menutup bead. Serahkan

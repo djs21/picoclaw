@@ -19,5 +19,6 @@ lulus (policy: authority.close=orcflow, autonomy=true) dan orc yang commit.
 Worker hanya boleh mengusulkan perbaikan tes atomik, bukan commit.
 
 LAPOR:
+Wajib: baris pertama isi laporan harus `BEAD: picoclaw-clv` (dibaca orcflow untuk verifikasi + close).
 orcmail report "[picoclaw-clv] verifikasi vcc-recall selesai" --file <laporan>.md
 Isi laporan: tujuh perintah di atas + output persisnya, plus daftar bead yang selesai.

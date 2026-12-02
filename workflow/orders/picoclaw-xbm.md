@@ -19,6 +19,7 @@ VERIFIKASI:
 go test -tags goolm,stdjson ./pkg/agent/...
 
 LAPOR:
+Wajib: baris pertama isi laporan harus `BEAD: picoclaw-xbm` (dibaca orcflow untuk verifikasi + close).
 orcmail report "[picoclaw-xbm] compact sadar-reason" --file <laporan>.md
 
 BATAS KEWENANGAN: worker TIDAK commit, TIDAK push, TIDAK menutup bead. Serahkan

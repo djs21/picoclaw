@@ -67,7 +67,18 @@ block). This doc owns `.orcflow/policy.yaml`, `.orcflow/local.yaml`,
   under `~/kontainer-config/<profile>`, so each is an independent Antigravity
   session. Do not point two roles at the same profile.
 - Run state (`.orcflow/run-*.json`, `*.lock`, `*.sock`, `local.yaml`) is
-  gitignored; never commit it.
+  gitignored; never commit it. `state` is a gitignored symlink to the bridge
+  repo's mailbox (`herdr-orc-bridge/state`), because `orcflow` looks for reports
+  under `<repo>/state/inbox/<scope>` while `orcmail` writes them in the bridge.
+- `orcflow` discovers a finished bead only through a line `BEAD: <id>` inside the
+  inbox message, so every order template must require it as the first line of the
+  report body. A report without it looks like a bead that never reported.
+- Verification runs the step's `acceptance` command in the **main checkout**, so
+  the orc merges the worker's worktree branch before `orcflow run` reaches the
+  verify step. `orcflow` never commits; the orc commits on the bead branch, merges
+  with `--no-ff`, then lets `orcflow` verify and close.
+- Use `orcflow run --max-steps N` as a bounded dispatcher/verifier. An unbounded
+  run blocks on the mailbox socket until a report or the stall budget expires.
 
 ## Verification
 `orcflow doctor`

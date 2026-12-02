@@ -88,3 +88,6 @@ docker/data
 .orcflow/run-*.json.tmp
 .orcflow/*.lock
 .orcflow/*.sock
+
+# orcflow/orcmail runtime state lives in the bridge repo; symlinked for report lookup.
+state

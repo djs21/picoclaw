@@ -3,6 +3,14 @@ EPIC: picoclaw-tgy (openspec vcc-recall)
 PERAN: worker (capability: go)
 REPO: /home/djs/project/picoclaw
 
+WORKTREE (wajib): /home/djs/project/picoclaw/.worktrees/picoclaw-uyr (branch feat/picoclaw-uyr).
+Kerjakan HANYA di worktree itu; checkout utama dipegang orc. Jalankan tes dari dalem
+worktree. Jangan `git add`/`commit`/`push`/`checkout` branch lain.
+
+CATATAN: bead picoclaw-97x sudah merge ke branch ini, jadi `pkg/memory.SessionFileBase`,
+`pkg/memory.SessionJSONLPath`, `JSONLStore.HistoryOffset`, dan
+`session.JSONLBackend.HistoryOffset` sudah tersedia - pakai itu, jangan duplikasi.
+
 KONTEKS:
 Summary tidak pernah memuat (#N) karena CompileInput.SourceIndices tidak pernah diisi produksi. Ref sudah bisa dirender oleh pkg/vcc/brief_build.go:108-149.
 
@@ -19,6 +27,7 @@ VERIFIKASI:
 go test -tags goolm,stdjson ./pkg/vcc/... ./pkg/agent/...
 
 LAPOR:
+Wajib: baris pertama isi laporan harus `BEAD: picoclaw-uyr` (dibaca orcflow untuk verifikasi + close).
 orcmail report "[picoclaw-uyr] ref (#N) aktif" --file <laporan>.md
 
 BATAS KEWENANGAN: worker TIDAK commit, TIDAK push, TIDAK menutup bead. Serahkan

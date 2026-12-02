@@ -28,6 +28,7 @@ VERIFIKASI (harus lulus sebelum lapor):
 go test -tags goolm,stdjson ./pkg/memory/... ./pkg/session/...
 
 LAPOR:
+Wajib: baris pertama isi laporan harus `BEAD: picoclaw-97x` (dibaca orcflow untuk verifikasi + close).
 orcmail report "[picoclaw-97x] helper path+offset selesai" --file <laporan>.md
 Isi laporan: file diubah, perintah verifikasi + output, saran pesan commit.
 
