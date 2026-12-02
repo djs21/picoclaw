@@ -35,6 +35,11 @@ block). This doc owns `.orcflow/policy.yaml`, `.orcflow/local.yaml`,
   tool-permission prompts, and update banners. Ask the human only when the dialog
   appears in a pane the orc did not create, or when it asks for something the
   policy does not grant (push, commit grants for a worker, credential entry).
+- Before sending a new order to a worker whose previous bead already reported,
+  send `/clear` to that agent so it starts the bead with a fresh view instead of
+  stale prior-bead context. Never clear a worker mid-bead. Status lives in the
+  worktree, the tracker and the order file, so a cleared agent can resume from
+  those alone.
 
 ## Work Guidance
 - Validate before running: `orcflow plan --scope picoclaw` must exit 0, and
