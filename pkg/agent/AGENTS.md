@@ -12,6 +12,10 @@ Parent: `pkg/AGENTS.md`.
   in sync with `pkg/tools/` and `web/backend/api/tools.go`.
 - `pkg/tools/` subdirs (`fs`, `integration`, `shared`) are owned directly by
   `pkg/tools/AGENTS.md`.
+- `ContextManager` compaction contract: `Compact` must preserve the raw
+  transcript (`TruncateHistory`, not an empty `SetHistory`), must be
+  reason-aware, and must pass `SourceIndices` so `(#N)` refs remain
+  resolvable.
 
 ## Work Guidance
 

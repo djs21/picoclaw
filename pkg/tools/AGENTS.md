@@ -28,6 +28,14 @@ Parent: `pkg/AGENTS.md`.
   gated by config (e.g. `message.file_path` exists only when
   `tools.message.media_enabled` is true) leaves the model unable to call the
   tool correctly, so document every such gate in `docs/`.
+- Tools that need per-turn runtime state must read it from `context.Context`
+  (`tools.ToolSessionKey` / `tools.WithToolSessionContext`), never from a
+  session ID captured at construction or registration time.
+- Tools that read session storage must use `memory.SessionFileBase` /
+  `memory.SessionJSONLPath` so session filename rules have a single owner.
+- `vcc_recall` is registered conditionally in `pkg/agent/instance.go` only
+  when `context_manager=vcc`, so it is excluded from the dashboard catalog in
+  `web/backend/api/tools.go` and `IsToolEnabled`.
 
 ## Work Guidance
 
