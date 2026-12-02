@@ -3,6 +3,15 @@ EPIC: picoclaw-tgy (openspec vcc-recall)
 PERAN: worker (capability: go)
 REPO: /home/djs/project/picoclaw
 
+WORKTREE (wajib): /home/djs/project/picoclaw/.worktrees/picoclaw-mx4 (branch feat/picoclaw-mx4).
+Kerjakan HANYA di worktree itu; checkout utama dipegang orc. Jalankan tes dari dalem
+worktree. Jangan `git add`/`commit`/`push`/`checkout` branch lain.
+
+CATATAN: branch ini sudah memuat semua bead sebelumnya. API recall siap dipakai:
+`vcc.LoadEntries(path)`, `vcc.Recall(path, vcc.RecallRequest{...})` di `pkg/vcc/recall.go`
+(baca dulu signature-nya). `memory.SessionJSONLPath(dir, key)` dan
+`tools.ToolSessionKey(ctx)` tersedia. Jangan menulis logika ranking baru di tool.
+
 KONTEKS:
 Note di setiap summary menyuruh model memanggil vcc_recall, tetapi tool itu tidak terdaftar di mana pun.
 
