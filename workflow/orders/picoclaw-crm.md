@@ -1,0 +1,22 @@
+BEAD: picoclaw-crm
+EPIC: picoclaw-tgy (openspec vcc-recall)
+PERAN: worker (capability: docs)
+REPO: /home/djs/project/picoclaw
+
+TUGAS:
+- docs/guides/configuration.md: tulis ulang paragraf VCC agar sesuai perilaku nyata (seksi summary, note recall, ketersediaan tool vcc_recall, transkrip append-only). Jangan menulis default dari ingatan - baca pkg/config/defaults.go.
+- docs/reference/tools_configuration.md: subseksi `### vcc_recall` di bawah Lazy Tool Loading: hanya terdaftar saat agents.defaults.context_manager=vcc; deferred saat lazy_loading (schema tersembunyi, baris manifest, jalur load_tool/tool_search_tool_regex/AutoPromote); lima mode; arti #N; cap 50 KB; catatan auto_intercept=false.
+- docs/guides/session-guide.md: subbagian singkat summary vs transkrip mentah: TruncateHistory mempertahankan baris, JSONLStore.Compact merebut kembali ruang dan menghapus recall, vcc_recall hanya membaca sesi saat ini.
+
+BACA: AGENTS.md, docs/AGENTS.md, docs/guides/configuration.md, docs/reference/tools_configuration.md, docs/guides/session-guide.md, pkg/config/defaults.go.
+
+BATAS: English-only, satu file kanonik per dokumen; setiap nama tool yang disebut harus benar-benar terdaftar (docs/AGENTS.md Work Guidance).
+
+VERIFIKASI:
+./scripts/lint-docs.sh
+
+LAPOR:
+orcmail report "[picoclaw-crm] docs recall selesai" --file <laporan>.md
+
+BATAS KEWENANGAN: worker TIDAK commit, TIDAK push, TIDAK menutup bead. Serahkan
+diff + saran pesan commit ke orc; hanya orc yang commit dan close.

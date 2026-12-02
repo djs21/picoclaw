@@ -1,0 +1,77 @@
+# orcflow policy for picoclaw.
+#
+# Committed authority only. Machine-local tuning (placement, wait) belongs in
+# .orcflow/local.yaml, which cannot widen any power granted here.
+#
+# Repo conditions this policy reflects (root AGENTS.md):
+#   * one sbeads task == one atomic commit, and only the orc commits and closes.
+#     Workers implement, verify, and report a diff plus a suggested commit subject.
+#   * push is forbidden for every role; no automation may push.
+#   * verify mirrors the documented core suite (Makefile `make test`).
+#   * one writer per checkout, so worktree_per_bead stays off.
+
+project: picoclaw
+version: 1
+
+tracker:
+  kind: sbeads
+  ready: "sbeads ready"
+  show: "sbeads show {id}"
+  claim: "sbeads claim {id} --agent {agent}"
+  close: "sbeads close {id}"
+  block: "sbeads block {id}"
+  export: "sbeads export"
+
+vcs:
+  kind: git
+  # Only the orc/orchestrator commits. Workers never do.
+  commit_by: orc
+  push_by: none
+  # Parallel waves work in their own git worktree; the orc merges and verifies.
+  worktree_per_bead: true
+
+authority:
+  # The orchestrator closes a bead after its acceptance command passes; workers
+  # may not close. `orcflow` is the only value the engine treats as a close owner,
+  # so this is how "hanya orc yang menutup" is expressed.
+  close: orcflow
+  # Required for both --allow-close and the engine's own close path.
+  autonomy: true
+  allow_push: false
+
+verify:
+  global: "make test"
+  per_bead: true
+
+wait:
+  kind: auto
+
+gates:
+  # No phase gate: orcflow evaluates internal gates without phase ordering, so a
+  # gate on the last phase would block the run from step one. Close authority is
+  # the sign-off point instead.
+  phases: []
+  auto: false
+
+placement:
+  # Four Antigravity profiles, each an isolated launcher home
+  # (~/kontainer-config/<profile>): agy is the plain binary, agyu/agys/agyl are the
+  # nlauncher wrappers with their own config/cache/share. Role names follow
+  # `orcinit --name <profile>` -> `<profile>-picoclaw`.
+  #
+  # One Herdr tab per role inside the `picoclaw` workspace. Do not give a role its
+  # own workspace: scope == workspace label, so a second workspace would change
+  # the scope and break orcmail/orcflow addressing.
+  default: agy-picoclaw
+  go: agyl-picoclaw
+  go2: agy-picoclaw
+  docs: agys-picoclaw
+  review: agyu-picoclaw
+
+budgets:
+  # Go builds with the goolm tag are slow; L is only for cross-cutting beads.
+  S: 30m
+  M: 90m
+  L: 240m
+  stall: 20m
+  max_extension: 2

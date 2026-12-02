@@ -58,6 +58,10 @@ This repository uses sbeads for lightweight, dependency-aware local issue tracki
 - One sbeads task equals one atomic commit. Claim before editing, close after
   the suite passes, and keep history and docs in the same commit as the change
   they describe.
+- Commit and close belong to the orc/orchestrator only (`.orcflow/policy.yaml`:
+  `vcs.commit_by: orc`, `authority.close: orcflow`). A worker implements,
+  verifies, and reports a diff plus a suggested commit subject; it must not run
+  `git commit` or `sbeads close`. Push stays forbidden for every role.
 - Prefer test-first: write the failing test, make it pass, then refactor.
 - Verify with real commands before claiming done. Report the command and its
   result rather than assumptions; a grep that finds nothing is evidence, an
@@ -147,6 +151,13 @@ Default section order:
 
 When the user requests a durable behavior change, record it here or in the relevant child AGENTS.md
 
+- Prefer dedicated tools over shell: use the file read/write/edit tools for
+  files and reserve `bash` for commands (build, tests, `git`, `sbeads`,
+  `openspec`, `orcflow`).
+- Approval/permission dialogs in orc-spawned worker panes are answered by the
+  orc/orchestrator (narrowest grant), not by the human. See
+  `workflow/AGENTS.md` for the scope of that delegation.
+
 ## Child DOX Index
 
 Direct child AGENTS.md files:
@@ -156,9 +167,31 @@ Direct child AGENTS.md files:
 - `docs/AGENTS.md` — Project documentation (English-only).
 - `workspace/AGENTS.md` — Embedded builtin skills, prompts, and workspace templates.
 - `scripts/AGENTS.md` — Repo tooling scripts (build, lint, integration tests).
+- `workflow/AGENTS.md` — orcflow policy, workflow phases, and order templates.
 
 Owned by root (not delegated to a child):
 - sbeads task tracking; build/test toolchain rules (Go toolchain, `-tags goolm,stdjson`);
   top-level repo files (`go.mod`, `Makefile`, `README.md`, `ROADMAP.md`,
   `CONTRIBUTING.md`); `config/`, `docker/`, `assets/`, `examples/`,
   `integration/`, `.github/`, `.sbeads/`.
+
+<!-- orcflow:begin scope=picoclaw version=1 hash=sha256:ecfcb51cf43f159f -->
+## Orc contract (generated — do not hand-edit inside this block)
+
+1. Bootstrap: `orcflow doctor && orcmail doctor`. Selain `SIAP`: berhenti dan lapor, jangan lanjut.
+2. Tugas berikutnya: `orcflow next` — jangan menebak. Worker: `orcflow next --as worker`.
+3. Tool yang wajib dipakai:
+   - `orcflow` (wajib): jadwal, verifikasi acceptance, gerbang, status — contoh `orcflow next`
+   - `orcmail` (wajib): order, report, ask, deal, inbox — contoh `orcmail report "[bead] hasil" --file laporan.md`
+   - `orcinit` (opsional): jadikan pane ini Orc/pekerja dan tulis kontrak AGENTS.md — contoh `orcinit orc pig`
+   - `sbeads` (opsional): tracker bead (kalau policy memilih sbeads) — contoh `sbeads ready`
+   - `herdr` (opsional): pane, agen, liveness — contoh `herdr agent list`
+4. Larangan untuk repo INI:
+   - jangan menutup bead sendiri; penutup menurut policy: orcflow (`orcmail ask` bila perlu)
+   - commit oleh: orc — jangan commit di luar itu
+   - jangan push
+   - jangan menyentuh berkas database tracker langsung; semua mutasi lewat CLI-nya
+   - jangan menunggu dengan loop `sleep`; akhiri giliran
+5. Report: subjek diawali `[<bead>]`, akhiri giliran setelah melapor; dilarang menunggu dengan `sleep`.
+   Scope: `picoclaw` — `export ORCMAIL_SCOPE=picoclaw`.
+<!-- orcflow:end -->

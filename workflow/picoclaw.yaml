@@ -1,0 +1,140 @@
+# orcflow workflow for picoclaw: openspec change `vcc-recall`.
+#
+# Structure only - never status. Status lives in sbeads; this file says which
+# beads exist, in which phase, in what order, which order file to send, and
+# which command proves the work. See openspec/changes/vcc-recall/tasks.md for
+# the human-readable task list and the design rationale.
+#
+# Bead sizes: S = helper change, M = behaviour change with tests, L = cross-cutting (none here).
+
+scope: picoclaw
+wip: 1
+verify: "make test"
+
+phases:
+  - id: foundation
+    beads:
+      - picoclaw-97x
+      - picoclaw-91v
+  - id: refs
+    beads:
+      - picoclaw-xbm
+      - picoclaw-uyr
+    needs:
+      - foundation
+  - id: recall
+    beads:
+      - picoclaw-zrz
+      - picoclaw-mx4
+      - picoclaw-gmd
+    needs:
+      - refs
+  - id: docs
+    beads:
+      - picoclaw-crm
+      - picoclaw-re8
+    needs:
+      - recall
+  - id: verify
+    beads:
+      - picoclaw-clv
+    needs:
+      - docs
+
+steps:
+  picoclaw-97x:
+    capability: go
+    order: workflow/orders/picoclaw-97x.md
+    acceptance: "go test -tags goolm,stdjson ./pkg/memory/... ./pkg/session/..."
+    size: S
+    retry:
+      max: 2
+
+  picoclaw-91v:
+    capability: go2
+    order: workflow/orders/picoclaw-91v.md
+    acceptance: "go test -tags goolm,stdjson ./pkg/memory/... ./pkg/agent/..."
+    size: M
+    retry:
+      max: 2
+
+  picoclaw-xbm:
+    capability: go
+    order: workflow/orders/picoclaw-xbm.md
+    acceptance: "go test -tags goolm,stdjson ./pkg/agent/..."
+    size: M
+    needs:
+      - picoclaw-91v
+    retry:
+      max: 2
+
+  picoclaw-uyr:
+    capability: go
+    order: workflow/orders/picoclaw-uyr.md
+    acceptance: "go test -tags goolm,stdjson ./pkg/vcc/... ./pkg/agent/..."
+    size: M
+    needs:
+      - picoclaw-97x
+    retry:
+      max: 2
+
+  picoclaw-zrz:
+    capability: go
+    order: workflow/orders/picoclaw-zrz.md
+    acceptance: "go test -tags goolm,stdjson ./pkg/vcc/..."
+    size: M
+    needs:
+      - picoclaw-uyr
+    retry:
+      max: 2
+
+  picoclaw-mx4:
+    capability: go
+    order: workflow/orders/picoclaw-mx4.md
+    acceptance: "go test -tags goolm,stdjson ./pkg/tools/... ./pkg/agent/... ./pkg/vcc/..."
+    size: M
+    needs:
+      - picoclaw-zrz
+    retry:
+      max: 2
+
+  picoclaw-gmd:
+    capability: go
+    order: workflow/orders/picoclaw-gmd.md
+    acceptance: "go test -tags goolm,stdjson ./pkg/vcc/... ./pkg/agent/... ./pkg/tools/..."
+    size: M
+    needs:
+      - picoclaw-mx4
+    retry:
+      max: 2
+
+  picoclaw-crm:
+    capability: docs
+    order: workflow/orders/picoclaw-crm.md
+    acceptance: "./scripts/lint-docs.sh"
+    size: S
+    needs:
+      - picoclaw-mx4
+    retry:
+      max: 2
+
+  picoclaw-re8:
+    capability: docs
+    order: workflow/orders/picoclaw-re8.md
+    acceptance: "grep -q vcc_recall pkg/tools/AGENTS.md"
+    size: S
+    needs:
+      - picoclaw-gmd
+    retry:
+      max: 2
+
+  picoclaw-clv:
+    capability: review
+    order: workflow/orders/picoclaw-clv.md
+    acceptance: "make test"
+    size: M
+    needs:
+      - picoclaw-crm
+      - picoclaw-re8
+    retry:
+      max: 1

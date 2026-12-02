@@ -81,3 +81,10 @@ docker/data
 .sbeads/*.db-wal
 .sbeads/*.db-shm
 .sbeads/auth.key
+
+# orcflow: commit policy.yaml and workflow/, ignore per-machine run state.
+.orcflow/local.yaml
+.orcflow/run-*.json
+.orcflow/run-*.json.tmp
+.orcflow/*.lock
+.orcflow/*.sock

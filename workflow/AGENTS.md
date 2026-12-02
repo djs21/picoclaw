@@ -1,0 +1,78 @@
+# Project Instructions
+
+## Purpose
+orcflow orchestration artifacts for this repo: committed authority
+(`.orcflow/policy.yaml`), the bead plan (`workflow/<scope>.yaml`), and the order
+templates sent to worker panes (`workflow/orders/`).
+
+## Ownership
+Parent: root `AGENTS.md` (root owns sbeads task tracking and the orc contract
+block). This doc owns `.orcflow/policy.yaml`, `.orcflow/local.yaml`,
+`workflow/*.yaml`, and `workflow/orders/`.
+
+## Local Contracts
+- `policy.yaml` is committed authority; it can never be widened by
+  `.orcflow/local.yaml`, which may only set `placement`, `wait`, `log`, `paths`.
+- `vcs.commit_by` and `authority.close` grant commit/close to the orc only
+  (`orc` / `orcflow` + `autonomy: true`). Workers implement, verify, and report a
+  diff plus a suggested commit subject; they never run `git commit` or
+  `sbeads close`. `vcs.push_by` stays `none`.
+- Placement targets the four Antigravity profiles, one Herdr tab per role in the
+  `picoclaw` workspace: `agy-picoclaw` (default), `agyl-picoclaw` (go),
+  `agys-picoclaw` (docs), `agyu-picoclaw` (review). Never give a role its own
+  workspace: scope == workspace label, so a second workspace changes the scope
+  and breaks `orcmail`/`orcflow` addressing.
+- One workflow phase = one reviewable slice; one bead = one atomic commit worth
+  of work. Every bead referenced in the workflow must exist in sbeads and have a
+  matching `workflow/orders/<bead>.md`.
+- `acceptance` in a step is either a command (contains a space, run without a
+  shell) or a path that must exist. Keep it to a single command; `&&`, pipes and
+  globs are not available.
+- Approval and permission dialogs in panes the orc spawned are answered by the
+  orc/orchestrator, not by the human: dismiss banners with `herdr agent
+  send-keys <name> esc`, confirm a startup screen with `enter`, and pick the
+  narrowest grant the dialog offers. This covers the Antigravity trust prompt,
+  tool-permission prompts, and update banners. Ask the human only when the dialog
+  appears in a pane the orc did not create, or when it asks for something the
+  policy does not grant (push, commit grants for a worker, credential entry).
+
+## Work Guidance
+- Validate before running: `orcflow plan --scope picoclaw` must exit 0, and
+  `orcflow doctor` must report `ORCFLOW SIAP`.
+- `orcflow` parses `--as worker` as another positional argument, so the root
+  positional must come first: `orcflow next . --as worker`. `orcflow next` alone
+  is the orc directive.
+- Solo pane (one agent is both orc and worker): use `orcflow next . --as worker`.
+  Do not override placement in `.orcflow/local.yaml` just to avoid spawning a
+  worker; keep the committed profile roles visible so a missing role is reported
+  as a missing role.
+- Start a worker role in its own tab (`agyl` shown; repeat per profile):
+
+  ```bash
+  herdr tab create --workspace <ws> --cwd /home/djs/project/picoclaw \
+    --label agyl --env ORCMAIL_SCOPE=picoclaw
+  herdr pane run <pane> orcinit agent --bin agyl --manifest agy picoclaw --name agyl
+  ```
+
+  `orcinit` then writes the brief, keeps the AGENTS contract, and execs the
+  profile wrapper in place. Verify with `herdr agent list` (expect
+  `agyl-picoclaw`) and `orcflow next` (expect `role=agyl-picoclaw`).
+- First launch of a profile in this project stops at the Antigravity trust dialog
+  ("Do you trust the contents of this project?"). That is an approval UI: a
+  human answers it in that tab, and only then can the agent take work. The role
+  name is already registered while blocked, so `orcflow next` will target it and
+  `orcmail order` will refuse until it is idle.
+- Profile wrappers are nlauncher homes: `agy` is the plain binary while
+  `agyu`/`agys`/`agyl` keep separate `~/.config`, `~/.cache`, and `~/.local/share`
+  under `~/kontainer-config/<profile>`, so each is an independent Antigravity
+  session. Do not point two roles at the same profile.
+- Run state (`.orcflow/run-*.json`, `*.lock`, `*.sock`, `local.yaml`) is
+  gitignored; never commit it.
+
+## Verification
+`orcflow doctor`
+`orcflow plan --scope picoclaw`
+`orcflow status --audit`
+
+## Child DOX Index
+(none)
