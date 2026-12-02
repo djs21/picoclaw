@@ -3,6 +3,15 @@ EPIC: picoclaw-tgy (openspec vcc-recall)
 PERAN: worker (capability: go)
 REPO: /home/djs/project/picoclaw
 
+WORKTREE (wajib): /home/djs/project/picoclaw/.worktrees/picoclaw-xbm (branch feat/picoclaw-xbm).
+Kerjakan HANYA di worktree itu; checkout utama dipegang orc. Jalankan tes dari dalem
+worktree. Jangan `git add`/`commit`/`push`/`checkout` branch lain.
+
+CATATAN: branch ini sudah memuat picoclaw-97x dan picoclaw-91v. `context_vcc.go`
+kini memakai `TruncateHistory`, `JSONLBackend.Save` tidak lagi merebut ruang, dan
+ada `historyOffsetProvider` opsional - jangan mengembalikan `SetHistory`, dan
+jangan menambah `HistoryOffset` kedua.
+
 KONTEKS:
 vccContextManager.Compact mengabaikan req.Reason, jadi jalur ContextCompressReasonSummarize (pkg/agent/pipeline_finalize.go:68-77, pkg/agent/pipeline_execute.go:835-841) memadatkan setiap turn. legacyContextManager hanya meringkas setelah melewati ambang (pkg/agent/context_legacy.go:85-106).
 
