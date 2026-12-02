@@ -125,7 +125,7 @@ func TestVCCCompact_ProducesSummaryAndPersists(t *testing.T) {
 
 	if err := cm.Compact(context.Background(), &CompactRequest{
 		SessionKey: sessionKey,
-		Reason:     ContextCompressReasonSummarize,
+		Reason:     ContextCompressReasonProactive,
 	}); err != nil {
 		t.Fatalf("compact: %v", err)
 	}
@@ -241,7 +241,7 @@ func TestVCCCompact_PreservesJSONLTranscriptOnDisk(t *testing.T) {
 
 	if err := cm.Compact(context.Background(), &CompactRequest{
 		SessionKey: sessionKey,
-		Reason:     ContextCompressReasonSummarize,
+		Reason:     ContextCompressReasonProactive,
 	}); err != nil {
 		t.Fatalf("compact: %v", err)
 	}

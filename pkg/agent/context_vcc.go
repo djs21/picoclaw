@@ -77,6 +77,16 @@ func (m *vccContextManager) Compact(_ context.Context, req *CompactRequest) erro
 		return nil
 	}
 
+	switch req.Reason {
+	case ContextCompressReasonSummarize:
+		threshold := agent.ContextWindow * agent.SummarizeTokenPercent / 100
+		if len(history) <= agent.SummarizeMessageThreshold && estimateHistoryTokensVCC(history) <= threshold {
+			return nil
+		}
+	case ContextCompressReasonProactive, ContextCompressReasonRetry:
+		// Always compact on proactive budget or retry pressure.
+	}
+
 	summary, err := compileVCC(history, agent.Sessions.GetSummary(req.SessionKey))
 	if err != nil {
 		return err
@@ -139,6 +149,14 @@ func init() {
 	if err := RegisterContextManager("vcc", newVCCContextManager); err != nil {
 		panic(fmt.Sprintf("register vcc context manager: %v", err))
 	}
+}
+
+func estimateHistoryTokensVCC(history []providers.Message) int {
+	totalRunes := 0
+	for _, msg := range history {
+		totalRunes += len([]rune(msg.Content))
+	}
+	return vcc.EstimateTokensFromChars(totalRunes)
 }
 
 func providerMessagesToMaps(msgs []providers.Message) ([]map[string]any, error) {
