@@ -79,7 +79,7 @@ steps:
       max: 2
 
   picoclaw-zrz:
-    capability: go
+    capability: go2
     order: workflow/orders/picoclaw-zrz.md
     acceptance: "go test -tags goolm,stdjson ./pkg/vcc/..."
     size: M

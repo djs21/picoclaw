@@ -1,7 +1,15 @@
 BEAD: picoclaw-zrz
 EPIC: picoclaw-tgy (openspec vcc-recall)
-PERAN: worker (capability: go)
+PERAN: worker (capability: go2)
 REPO: /home/djs/project/picoclaw
+
+WORKTREE (wajib): /home/djs/project/picoclaw/.worktrees/picoclaw-zrz (branch feat/picoclaw-zrz).
+Kerjakan HANYA di worktree itu; checkout utama dipegang orc. Jalankan tes dari dalem
+worktree. Jangan `git add`/`commit`/`push`/`checkout` branch lain.
+
+CATATAN: branch ini sudah memuat picoclaw-97x, 91v, dan uyr. `pkg/vcc/compile.go`
+sudah mendokumentasikan kontrak SourceIndices; `pkg/agent/context_vcc.go` sudah
+mengirim SourceIndices. Jangan ubah keduanya - bead ini murni `pkg/vcc` recall.
 
 KONTEKS:
 Belum ada lapisan retrieval atas JSONL sesi. Referensi algoritma: pi-vcc `src/core/search-entries.ts` (BM25), `src/core/recall-run.ts` (mode), `src/core/format-recall.ts` (render).
