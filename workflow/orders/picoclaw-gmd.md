@@ -3,6 +3,14 @@ EPIC: picoclaw-tgy (openspec vcc-recall)
 PERAN: worker (capability: go)
 REPO: /home/djs/project/picoclaw
 
+WORKTREE (wajib): /home/djs/project/picoclaw/.worktrees/picoclaw-gmd (branch feat/picoclaw-gmd).
+Kerjakan HANYA di worktree itu; checkout utama dipegang orc. Jalankan tes dari dalem
+worktree. Jangan `git add`/`commit`/`push`/`checkout` branch lain.
+
+CATATAN: tool `vcc_recall` sudah terdaftar (bead picoclaw-mx4) lewat
+`registerTool` bila `context_manager == "vcc"`, jadi `agent.Tools.HasRegistered("vcc_recall")`
+bisa dipakai di adapter. `vcc.RECALL_NOTE` masih konstanta di pkg/vcc/merge.go.
+
 KONTEKS:
 Kelas bug "instruksi hantu" belum dijaga: RECALL_NOTE (pkg/vcc/merge.go:10) adalah konstanta yang bisa menyebut tool yang tak terdaftar, dan pkg/vcc/compile_test.go:72 hanya menguji string muncul sekali.
 

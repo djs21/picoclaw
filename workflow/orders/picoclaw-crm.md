@@ -3,6 +3,16 @@ EPIC: picoclaw-tgy (openspec vcc-recall)
 PERAN: worker (capability: docs)
 REPO: /home/djs/project/picoclaw
 
+WORKTREE (wajib): /home/djs/project/picoclaw/.worktrees/picoclaw-crm (branch feat/picoclaw-crm).
+Kerjakan HANYA di worktree itu; checkout utama dipegang orc. Jalankan
+`./scripts/lint-docs.sh` dari dalam worktree. Jangan `git add`/`commit`/`push`.
+
+FAKTA KODE YANG BOLEH DIDOKUMENTASIKAN (verifikasi sendiri, jangan mengarang):
+- `pkg/tools/vcc_recall.go` + registrasi kondisional di `pkg/agent/instance.go`
+- `pkg/vcc/recall*.go` (lima mode, cap 50 KB, PAGE_SIZE=5, RANGE_PAGE_SIZE=20, RECENT_COUNT=25)
+- `JSONLBackend.Save` = durability barrier; `JSONLBackend.CompactHistory()` = satu-satunya reclaim
+- `TruncateHistory` append-only + `HistoryOffset` -> `#N` stabil
+
 TUGAS:
 - docs/guides/configuration.md: tulis ulang paragraf VCC agar sesuai perilaku nyata (seksi summary, note recall, ketersediaan tool vcc_recall, transkrip append-only). Jangan menulis default dari ingatan - baca pkg/config/defaults.go.
 - docs/reference/tools_configuration.md: subseksi `### vcc_recall` di bawah Lazy Tool Loading: hanya terdaftar saat agents.defaults.context_manager=vcc; deferred saat lazy_loading (schema tersembunyi, baris manifest, jalur load_tool/tool_search_tool_regex/AutoPromote); lima mode; arti #N; cap 50 KB; catatan auto_intercept=false.
