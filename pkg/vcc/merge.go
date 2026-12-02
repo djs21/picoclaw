@@ -5,9 +5,13 @@ import (
 	"strings"
 )
 
-// RECALL_NOTE is appended once at the end of a merged summary by the compile
-// pipeline, never by mergePrevious itself.
-const RECALL_NOTE = "Use vcc_recall to search for prior work, decisions, and context from before this summary. Do not redo work already completed."
+// RECALL_NOTE is appended once at the end of a merged summary when vcc_recall
+// is registered. TRANSCRIPT_NOTE is the tool-free fallback when vcc_recall is
+// unavailable.
+const (
+	RECALL_NOTE     = "Use vcc_recall to search for prior work, decisions, and context from before this summary. Do not redo work already completed."
+	TRANSCRIPT_NOTE = "Prior work, decisions, and context from before this summary have been omitted. Do not redo work already completed."
+)
 
 const (
 	sessionGoalCap = 8
@@ -25,16 +29,17 @@ var headerOrder = []string{
 	"User Preferences",
 }
 
-// stripRecallNote removes a trailing RECALL_NOTE and its surrounding
-// SECTION_SEPARATOR so the note is not restacked on merge.
+// stripRecallNote removes a trailing RECALL_NOTE or TRANSCRIPT_NOTE and its
+// surrounding SECTION_SEPARATOR so the note is not restacked on merge.
 func stripRecallNote(text string) string {
-	idx := strings.LastIndex(text, RECALL_NOTE)
-	if idx == -1 {
-		return text
+	for _, note := range []string{RECALL_NOTE, TRANSCRIPT_NOTE} {
+		if idx := strings.LastIndex(text, note); idx != -1 {
+			before := strings.TrimRight(text[:idx], "\n\r\t \f\v")
+			before = strings.TrimSuffix(before, SECTION_SEPARATOR)
+			return strings.TrimRight(before, "\n\r\t \f\v")
+		}
 	}
-	before := strings.TrimRight(text[:idx], "\n\r\t \f\v")
-	before = strings.TrimSuffix(before, SECTION_SEPARATOR)
-	return strings.TrimRight(before, "\n\r\t \f\v")
+	return text
 }
 
 // mergePrevious merges a previous summary with a fresh one:

@@ -11,6 +11,7 @@ func TestCompileFirstCompaction(t *testing.T) {
 			{"role": "user", "content": "Fix the login bug"},
 			{"role": "assistant", "content": "I will fix it now"},
 		},
+		RecallNote: RECALL_NOTE,
 	}
 	got := Compile(input)
 	if got == "" {
@@ -34,6 +35,7 @@ func TestCompileMergesPrevious(t *testing.T) {
 			{"role": "user", "content": "Fix the login bug"},
 			{"role": "assistant", "content": "I will fix it now"},
 		},
+		RecallNote: RECALL_NOTE,
 	}
 	got := Compile(input)
 	if got == "" {
@@ -51,10 +53,13 @@ func TestCompileMergesPrevious(t *testing.T) {
 }
 
 func TestCompileSecondCompactionKeepsBriefAndSingleNote(t *testing.T) {
-	first := Compile(CompileInput{Messages: []map[string]any{
-		{"role": "user", "content": "Scout the config system"},
-		{"role": "assistant", "content": "The config lives in pkg/config"},
-	}})
+	first := Compile(CompileInput{
+		Messages: []map[string]any{
+			{"role": "user", "content": "Scout the config system"},
+			{"role": "assistant", "content": "The config lives in pkg/config"},
+		},
+		RecallNote: RECALL_NOTE,
+	})
 	if first == "" {
 		t.Fatal("first Compile returned empty summary")
 	}
@@ -64,6 +69,7 @@ func TestCompileSecondCompactionKeepsBriefAndSingleNote(t *testing.T) {
 			{"role": "user", "content": "Update the configuration docs"},
 			{"role": "assistant", "content": "Docs updated now"},
 		},
+		RecallNote: RECALL_NOTE,
 	})
 	if second == "" {
 		t.Fatal("second Compile returned empty summary")
@@ -122,5 +128,31 @@ func TestCompile_SourceIndicesNilOrShort(t *testing.T) {
 				t.Errorf("expected no %q when SourceIndices=%v, got:\n%s", tc.forbidden, tc.indices, out)
 			}
 		})
+	}
+}
+
+func TestCompile_RecallNoteEmptyOmitsNote(t *testing.T) {
+	out := Compile(CompileInput{
+		Messages: []map[string]any{
+			{"role": "user", "content": "Check main.go"},
+		},
+		RecallNote: "",
+	})
+	if out == "" {
+		t.Fatal("Compile returned empty summary")
+	}
+	if strings.Contains(out, RECALL_NOTE) || strings.Contains(out, TRANSCRIPT_NOTE) {
+		t.Fatalf("expected no trailing note when RecallNote is empty, got:\n%s", out)
+	}
+}
+
+func TestStripRecallNote_HandlesFallback(t *testing.T) {
+	body := "[Session Goal]\n- Check main.go"
+	for _, note := range []string{RECALL_NOTE, TRANSCRIPT_NOTE} {
+		withNote := body + SECTION_SEPARATOR + note
+		got := stripRecallNote(withNote)
+		if strings.Contains(got, note) {
+			t.Errorf("stripRecallNote(%q) still contains note: %q", note, got)
+		}
 	}
 }
