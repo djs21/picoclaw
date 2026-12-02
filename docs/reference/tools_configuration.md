@@ -285,6 +285,21 @@ Include `message` in `core_tools` when agents must send files or media. A hidden
 }
 ```
 
+### `vcc_recall`
+
+`vcc_recall` is registered only when `agents.defaults.context_manager` is `"vcc"`. When `tools.lazy_loading.enabled` is `true` (and `"vcc_recall"` is not in `core_tools`), it is registered as deferred: its full parameter schema is hidden from initial tool definitions, a compact entry appears in the system-prompt manifest, and it is promoted via `load_tool`, `tool_search_tool_regex`, or `AutoPromote` on a direct call when `auto_intercept` is `true`.
+
+- **Selectors** (one per call):
+  1. `query`: keyword/BM25 search (regex also accepted), `PAGE_SIZE=5` per page.
+  2. `range`: `[from, to]` 0-based JSONL line slice, `RANGE_PAGE_SIZE=20` entries per page.
+  3. `expand`: `[N, ...]` full text of those entries.
+  4. `mode="touched"`: files worked on, aggregated by path with their `#N`.
+  5. no selector: the last `RECENT_COUNT=25` entries.
+- **`page`** is 1-based and applies to `query`, `range`, and `mode="touched"`; an argument the selected mode cannot use is named in the output instead of being dropped silently.
+- **`#N` references**: 0-based JSONL line indices in the current session transcript.
+- **Output cap**: responses are capped at 50 KB (`50 * 1024` bytes).
+- **`auto_intercept=false`**: when `auto_intercept` is disabled, a direct call to `vcc_recall` while hidden will not auto-promote it; the model must promote it first with `tool_search_tool_regex` or `load_tool`, or add `"vcc_recall"` to `core_tools`.
+
 ## Cron Tool
 
 The cron tool is used for scheduling periodic tasks.
