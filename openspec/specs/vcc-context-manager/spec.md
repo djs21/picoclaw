@@ -3,9 +3,7 @@
 ## Purpose
 
 Add a deterministic, optional `"vcc"` ContextManager to picoclaw that compiles conversation history into a structured summary (session goals, files/changes, commits, outstanding context, user preferences, brief transcript) and exposes it through the existing pluggable `ContextManager` registry and config fields. New capability; deletes nothing.
-
 ## Requirements
-
 ### Requirement: REQ-1 Selection via existing config
 **REQ-1 SHALL** select `ContextManager` named `"vcc"` through the existing `ContextManager` string field (`pkg/config/config.go:445`) with `ContextManagerConfig` passthrough (`config.go:446`), without adding validation/enum.
 
@@ -48,11 +46,19 @@ Add a deterministic, optional `"vcc"` ContextManager to picoclaw that compiles c
 - **THEN** returns a non-nil error (mirrors seahorse `context_seahorse.go:93-95`)
 
 ### Requirement: REQ-4 Compact (summarize + truncate)
-**REQ-4 SHALL** compress conversation history via `Compact`: build a fresh summary via the VCC compiler, merge with any previous summary, persist summary + truncated history via `session.SessionStore`.
+**REQ-4 SHALL** compress conversation history via `Compact`: build a fresh summary via the VCC compiler, merge with any previous summary, persist the summary and truncate the history *append-only* via `session.SessionStore`, so the raw transcript survives on disk for `vcc_recall`.
 
-#### Scenario: Compact writes summary and truncates history
+#### Scenario: Compact writes summary and truncates append-only
 - **WHEN** `Compact(ctx, &CompactRequest{SessionKey, Reason, Budget})` runs
-- **THEN** calls `SetSummary`, `TruncateHistory`, and `Save` on the session store (`session_store.go:23,27,29`)
+- **THEN** calls `SetSummary`, `TruncateHistory(sessionKey, 0)`, and `Save` on the session store (`session_store.go:23,27,29`), and never calls `SetHistory` with an empty slice
+
+#### Scenario: Compacted turns remain on disk
+- **WHEN** a session is compacted
+- **THEN** `{sanitized_key}.jsonl` keeps every previously persisted line, `GetHistory` returns only the lines after `meta.skip`, and `vcc_recall` can still read the compacted lines
+
+#### Scenario: Compact does not reclaim storage
+- **WHEN** a session has been compacted many times
+- **THEN** the file grows monotonically and reclamation stays an explicit operator action via `JSONLStore.Compact` (`pkg/memory/jsonl.go:796`), which MUST NOT run automatically on sessions whose summary advertises recall
 
 #### Scenario: Compact emits summarize event
 - **WHEN** summarization completes
@@ -104,19 +110,27 @@ Add a deterministic, optional `"vcc"` ContextManager to picoclaw that compiles c
 - **THEN` capped at `BRIEF_MAX_LINES` (120) lines (`algo spec format.ts:9`)
 
 ### Requirement: REQ-8 Merge semantics
-**REQ-8 SHALL** merge a previous summary with a fresh one: preserve sticky sections, take fresh-only for volatile sections, dedup line-level, and append RECALL_NOTE once.
+**REQ-8 SHALL** merge a previous summary with a fresh one: preserve sticky sections, take fresh-only for volatile sections, dedup line-level, and append a trailing recall note once — a note that names only tools the owning agent actually registers.
 
 #### Scenario: Sticky sections merge prev + fresh
 - **WHEN** merging Session Goal / Commits / User Preferences / Files And Changes
 - **THEN** result = line-level dedup of prev then fresh, capped per section (algo spec `summarize.ts:145`)
 
-#### Scenario: RECALL_NOTE appended once after merge
-- **WHEN** producing the final summary
-- **THEN** `RECALL_NOTE` is appended once after merge-with-previous, not inside the brief transcript (algo spec `summarize.ts:179-191`)
+#### Scenario: Recall note appended once after merge
+- **WHEN** producing the final summary and the owning agent has `vcc_recall` registered
+- **THEN** `RECALL_NOTE` is appended once after merge-with-previous, not inside the brief transcript (algo spec `summarize.ts:179-191`), and it names `vcc_recall` because that tool exists
 
-#### Scenario: Previous RECALL_NOTE stripped before merge
-- **WHEN** a previous summary contains a trailing RECALL_NOTE
-- **THEN** it is stripped via `stripRecallNote` before merging (algo spec `summarize.ts:207`)
+#### Scenario: Prior note stripped before merge
+- **WHEN** a previous summary contains a trailing recall note
+- **THEN** it is stripped via `stripRecallNote` before merging (algo spec `summarize.ts:207`), for both the tool note and the transcript fallback note
+
+#### Scenario: Truthful fallback when recall is unavailable
+- **WHEN** the owning agent does not have `vcc_recall` registered (for example `context_manager: "legacy"`, or the tool was dropped by an allowlist)
+- **THEN** the compiler appends the transcript fallback note (`vcc.TRANSCRIPT_NOTE`) instead, or no note at all, and never instructs the agent to call an unregistered tool
+
+#### Scenario: Templates never name unregistered tools
+- **WHEN** the guard test scans summary templates for tool names
+- **THEN** every backticked or bare tool name it finds is present in the built-in tool registry, so a future phantom instruction fails CI instead of a turn
 
 ### Requirement: REQ-9 Event emission
 **REQ-9 SHALL** emit dashboard-compatible events for compress and summarize.
@@ -139,3 +153,19 @@ Add a deterministic, optional `"vcc"` ContextManager to picoclaw that compiles c
 #### Scenario: Unknown factory degrades to legacy
 - **WHEN** `"vcc"` factory is not registered
 - **THEN** turn proceeds with legacy context manager and a warning (`turn_coord.go:348-352`)
+
+### Requirement: REQ-11 Compaction triggers
+**REQ-11 SHALL** compact only when the session actually needs it: `proactive`/`retry` compress immediately, while post-turn `summarize` compacts only past the configured thresholds.
+
+#### Scenario: Post-turn summarize respects thresholds
+- **WHEN** `Compact` is called with `Reason == ContextCompressReasonSummarize`
+- **THEN** it compiles only when `len(GetHistory) > agents.defaults.summarize_message_threshold` or the estimated tokens exceed `ContextWindow * summarize_token_percent / 100`, mirroring `legacyContextManager.maybeSummarize` (`pkg/agent/context_legacy.go:89`)
+
+#### Scenario: Below-threshold summarize leaves history intact
+- **WHEN** a short turn finishes with `Reason == ContextCompressReasonSummarize`
+- **THEN** no summary is written and `GetHistory` still returns every message, so a session is no longer rewritten on every turn
+
+#### Scenario: Budget compression is immediate
+- **WHEN** `Reason` is `proactive_budget` or `llm_retry`
+- **THEN** the session is compiled and truncated immediately, regardless of the summarize thresholds
+

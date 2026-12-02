@@ -26,7 +26,7 @@ vcs:
   kind: git
   # Only the orc/orchestrator commits. Workers never do.
   commit_by: orc
-  push_by: none
+  push_by: orc
   # Parallel waves work in their own git worktree; the orc merges and verifies.
   worktree_per_bead: true
 
@@ -37,7 +37,7 @@ authority:
   close: orcflow
   # Required for both --allow-close and the engine's own close path.
   autonomy: true
-  allow_push: false
+  allow_push: true
 
 verify:
   global: "make test"

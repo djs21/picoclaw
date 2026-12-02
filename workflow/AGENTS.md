@@ -35,6 +35,10 @@ block). This doc owns `.orcflow/policy.yaml`, `.orcflow/local.yaml`,
   tool-permission prompts, and update banners. Ask the human only when the dialog
   appears in a pane the orc did not create, or when it asks for something the
   policy does not grant (push, commit grants for a worker, credential entry).
+- `orcflow`'s AGENTS.md block generator reads `vcs.allow_push` for its push
+  prohibition, but the schema puts `allow_push` under `authority`. The generated
+  block therefore keeps saying `jangan push` even with `vcs.push_by: orc`; the
+  policy file and this doc are authoritative: only the orc pushes.
 - Before sending a new order to a worker whose previous bead already reported,
   send `/clear` to that agent so it starts the bead with a fresh view instead of
   stale prior-bead context. Never clear a worker mid-bead. Status lives in the
