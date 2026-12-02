@@ -11,8 +11,10 @@ type CompileInput struct {
 	// trailing RECALL_NOTE before merge to avoid restacking.
 	PreviousSummary string
 
-	// SourceIndices are optional session-global indices, parallel to Messages.
-	// A missing entry renders no (#N) ref for that message.
+	// SourceIndices are optional 0-based JSONL line indices, parallel to
+	// Messages, including any leading lines skipped by truncation.
+	// A missing entry (nil or shorter than Messages) renders no (#N) ref for
+	// that message.
 	SourceIndices []int
 
 	// FileOps is an optional hook-provided file activity tracker.

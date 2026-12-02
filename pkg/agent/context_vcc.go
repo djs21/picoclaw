@@ -77,7 +77,12 @@ func (m *vccContextManager) Compact(_ context.Context, req *CompactRequest) erro
 		return nil
 	}
 
-	summary, err := compileVCC(history, agent.Sessions.GetSummary(req.SessionKey))
+	offset := 0
+	if provider, ok := agent.Sessions.(historyOffsetProvider); ok {
+		offset = provider.HistoryOffset(req.SessionKey)
+	}
+
+	summary, err := compileVCC(history, agent.Sessions.GetSummary(req.SessionKey), offset)
 	if err != nil {
 		return err
 	}
@@ -86,7 +91,7 @@ func (m *vccContextManager) Compact(_ context.Context, req *CompactRequest) erro
 	}
 
 	if req.Reason == ContextCompressReasonRetry && req.Budget > 0 {
-		summary = fitSummaryToBudget(summary, history, agent.Sessions.GetSummary(req.SessionKey), req.Budget)
+		summary = fitSummaryToBudget(summary, history, agent.Sessions.GetSummary(req.SessionKey), req.Budget, offset)
 	}
 
 	agent.Sessions.SetSummary(req.SessionKey, summary)
@@ -153,7 +158,22 @@ func providerMessagesToMaps(msgs []providers.Message) ([]map[string]any, error) 
 	return out, nil
 }
 
-func compileVCC(history []providers.Message, previous string) (string, error) {
+type historyOffsetProvider interface {
+	HistoryOffset(sessionKey string) int
+}
+
+func buildSourceIndices(offset, count int) []int {
+	if count <= 0 {
+		return nil
+	}
+	indices := make([]int, count)
+	for i := range indices {
+		indices[i] = offset + i
+	}
+	return indices
+}
+
+func compileVCC(history []providers.Message, previous string, offset int) (string, error) {
 	msgs, err := providerMessagesToMaps(history)
 	if err != nil {
 		return "", err
@@ -161,19 +181,22 @@ func compileVCC(history []providers.Message, previous string) (string, error) {
 	return vcc.Compile(vcc.CompileInput{
 		Messages:        msgs,
 		PreviousSummary: previous,
+		SourceIndices:   buildSourceIndices(offset, len(msgs)),
 	}), nil
 }
 
-func fitSummaryToBudget(summary string, history []providers.Message, previous string, budget int) string {
+func fitSummaryToBudget(summary string, history []providers.Message, previous string, budget int, offset int) string {
 	estimate := func(s string) int {
 		return vcc.EstimateTokensFromChars(len([]rune(s)))
 	}
 
 	workingHistory := append([]providers.Message(nil), history...)
+	workingOffset := offset
 	workingSummary := summary
 	for len(workingHistory) > 1 && estimate(workingSummary) > budget {
 		workingHistory = workingHistory[1:]
-		next, err := compileVCC(workingHistory, previous)
+		workingOffset++
+		next, err := compileVCC(workingHistory, previous, workingOffset)
 		if err != nil || next == "" {
 			break
 		}

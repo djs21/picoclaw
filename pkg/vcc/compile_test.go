@@ -78,3 +78,49 @@ func TestCompileSecondCompactionKeepsBriefAndSingleNote(t *testing.T) {
 		}
 	}
 }
+
+func TestCompile_SourceIndicesNilOrShort(t *testing.T) {
+	msgs := []map[string]any{
+		{"role": "user", "content": "Check main.go"},
+		{
+			"role": "assistant",
+			"tool_calls": []map[string]any{
+				{
+					"id":   "tc-1",
+					"type": "function",
+					"function": map[string]any{
+						"name":      "read_file",
+						"arguments": `{"path":"main.go"}`,
+					},
+				},
+			},
+		},
+		{
+			"role":         "tool",
+			"tool_call_id": "tc-1",
+			"content":      "package main",
+		},
+	}
+
+	for _, tc := range []struct {
+		name      string
+		indices   []int
+		forbidden string
+	}{
+		{name: "nil", indices: nil, forbidden: "(#"},
+		{name: "short", indices: []int{10}, forbidden: "read_file (#"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := Compile(CompileInput{
+				Messages:      msgs,
+				SourceIndices: tc.indices,
+			})
+			if out == "" {
+				t.Fatal("Compile returned empty summary")
+			}
+			if strings.Contains(out, tc.forbidden) {
+				t.Errorf("expected no %q when SourceIndices=%v, got:\n%s", tc.forbidden, tc.indices, out)
+			}
+		})
+	}
+}

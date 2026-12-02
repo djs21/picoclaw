@@ -2,12 +2,15 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"encoding/json"
 	"os"
 	"strings"
 	"testing"
 
+	"github.com/sipeed/picoclaw/pkg/memory"
 	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/session"
 )
 
 // ---------------------------------------------------------------------------
@@ -178,5 +181,75 @@ func TestVCCClear_EmptiesSession(t *testing.T) {
 	}
 	if resp.Summary != "" {
 		t.Fatalf("expected empty summary after clear, got %q", resp.Summary)
+	}
+}
+
+func TestVCCContextManager_Compact_EmitsSourceIndicesRef(t *testing.T) {
+	store, err := memory.NewJSONLStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewJSONLStore: %v", err)
+	}
+	defer store.Close()
+
+	backend := session.NewJSONLBackend(store)
+	const sessKey = "sess:vcc-ref"
+
+	// Add 2 older messages that will be truncated (offset = 2).
+	backend.AddFullMessage(sessKey, providers.Message{Role: "user", Content: "old 0"})
+	backend.AddFullMessage(sessKey, providers.Message{Role: "assistant", Content: "old 1"})
+
+	// Add 3 retained messages: tool-call is at index 1 of retained window => global index 2 + 1 = 3 => (#3).
+	backend.AddFullMessage(sessKey, providers.Message{Role: "user", Content: "Inspect config.go"})
+	backend.AddFullMessage(sessKey, providers.Message{
+		Role:    "assistant",
+		Content: "Reading config.go",
+		ToolCalls: []providers.ToolCall{
+			{
+				ID:   "call-ref-1",
+				Type: "function",
+				Name: "read_file",
+				Function: &providers.FunctionCall{
+					Name:      "read_file",
+					Arguments: `{"path":"config.go"}`,
+				},
+			},
+		},
+	})
+	backend.AddFullMessage(sessKey, providers.Message{
+		Role:       "tool",
+		ToolCallID: "call-ref-1",
+		Content:    "package config",
+	})
+	backend.TruncateHistory(sessKey, 3)
+
+	offset, err := store.HistoryOffset(context.Background(), sessKey)
+	if err != nil {
+		t.Fatalf("HistoryOffset: %v", err)
+	}
+
+	mgr := &vccContextManager{
+		al: &AgentLoop{
+			registry: &AgentRegistry{
+				agents: map[string]*AgentInstance{
+					"default": {
+						ID:       "default",
+						Sessions: backend,
+					},
+				},
+			},
+		},
+	}
+
+	if err := mgr.Compact(context.Background(), &CompactRequest{
+		SessionKey: sessKey,
+		Reason:     ContextCompressReasonProactive,
+	}); err != nil {
+		t.Fatalf("Compact: %v", err)
+	}
+
+	summary := backend.GetSummary(sessKey)
+	wantRef := fmt.Sprintf("(#%d)", offset+1)
+	if !strings.Contains(summary, wantRef) {
+		t.Fatalf("expected summary to contain %s for offset=%d + pos=1, got:\n%s", wantRef, offset, summary)
 	}
 }
