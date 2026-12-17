@@ -110,6 +110,11 @@ func SessionJSONLPath(dir, key string) string {
 	return filepath.Join(dir, SessionFileBase(key)+".jsonl")
 }
 
+// SessionNotebookPath returns the full path to a session's notebook sidecar in dir.
+func SessionNotebookPath(dir, key string) string {
+	return filepath.Join(dir, SessionFileBase(key)+".notebook.jsonl")
+}
+
 func sanitizeKey(key string) string {
 	return SessionFileBase(key)
 }
