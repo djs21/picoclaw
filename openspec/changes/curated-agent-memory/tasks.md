@@ -57,14 +57,14 @@ commit subject and never commit, close, or push.
 
 ## 4. Prompt rendering, guidance, daily-notes exclusion (`picoclaw-y61.4`)
 
-- [ ] 4.1 Add `ContextBuilder.WithMemoryConfig(enabled, limits)` (pattern: `WithSplitOnMarker`, `pkg/agent/context.go:105-109`) and have `MemoryStore` expose bounded loading/rendering through `pkg/agentmemory`.
-- [ ] 4.2 With the feature enabled, render `context.memory` from both bounded stores using headers and entries; render `USER.md` here and stop including it in `LoadBootstrapFiles` (`context.go:765-792`); keep both files tracked for mtime cache invalidation.
-- [ ] 4.3 Add curation guidance to the memory part naming the `memory` tool only when `cfg.Tools.IsToolEnabled("memory")` is true; remove the legacy one-line "update .../memory/MEMORY.md" instruction when enabled (`context.go:187`); add a guard test mirroring `pkg/agent/vcc_note_guard_test.go` proving a disabled tool is never named.
-- [ ] 4.4 When a store exceeds its budget (legacy free-form file), clip rendered content to the budgeted runes, state the overflow and remaining character count, direct consolidation to `memory`, and point to `read_file` for the full file.
-- [ ] 4.5 Stop auto-injecting `GetRecentDailyNotes(3)` into the prompt while enabled (`pkg/agent/memory.go:132-160`); keep daily-note paths listed as readable workspace files.
-- [ ] 4.6 When disabled, prove byte-identical output to today for `GetMemoryContext` + `LoadBootstrapFiles` (fixtures with legacy `MEMORY.md`, `USER.md`, and daily notes).
-- [ ] 4.7 Tests: enabled rendering (headers, percentages, entries, guidance), disabled byte-identical output, disabled-tool not named, over-budget clip, daily notes omitted while enabled.
-- [ ] 4.8 Verify: `go test -tags goolm,stdjson ./pkg/agent/...`.
+- [x] 4.1 Add `ContextBuilder.WithMemoryConfig(enabled, limits)` (pattern: `WithSplitOnMarker`, `pkg/agent/context.go:105-109`) and have `MemoryStore` expose bounded loading/rendering through `pkg/agentmemory`.
+- [x] 4.2 With the feature enabled, render `context.memory` from both bounded stores using headers and entries; render `USER.md` here and stop including it in `LoadBootstrapFiles` (`context.go:765-792`); keep both files tracked for mtime cache invalidation.
+- [x] 4.3 Add curation guidance to the memory part naming the `memory` tool only when `cfg.Tools.IsToolEnabled("memory")` is true; remove the legacy one-line "update .../memory/MEMORY.md" instruction when enabled (`context.go:187`); add a guard test mirroring `pkg/agent/vcc_note_guard_test.go` proving a disabled tool is never named.
+- [x] 4.4 When a store exceeds its budget (legacy free-form file), clip rendered content to the budgeted runes, state the overflow and remaining character count, direct consolidation to `memory`, and point to `read_file` for the full file.
+- [x] 4.5 Stop auto-injecting `GetRecentDailyNotes(3)` into the prompt while enabled (`pkg/agent/memory.go:132-160`); keep daily-note paths listed as readable workspace files.
+- [x] 4.6 When disabled, prove byte-identical output to today for `GetMemoryContext` + `LoadBootstrapFiles` (fixtures with legacy `MEMORY.md`, `USER.md`, and daily notes).
+- [x] 4.7 Tests: enabled rendering (headers, percentages, entries, guidance), disabled byte-identical output, disabled-tool not named, over-budget clip, daily notes omitted while enabled.
+- [x] 4.8 Verify: `go test -tags goolm,stdjson ./pkg/agent/...`.
 - Suggested commit: `feat(agent): render bounded curated memory in prompt`
 
 ## 5. Config, registration, dashboard catalog (`picoclaw-y61.5`)
