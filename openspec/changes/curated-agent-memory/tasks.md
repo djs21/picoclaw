@@ -37,12 +37,12 @@ commit subject and never commit, close, or push.
 
 ## 2. Validation, screening, backup and restore (`picoclaw-y61.2`)
 
-- [ ] 2.1 Create `pkg/agentmemory/validate.go`: reject exact duplicate `add` (trimmed equality); validate the whole batch on its final state (used/max, exact characters to free, current entries in the error payload); follow `openspec/changes/curated-agent-memory/specs/agent-memory/spec.md` REQ-3/REQ-4.
-- [ ] 2.2 Implement content screening: reject invisible/control runes (zero-width, bidi controls, non-printable control runes) and entries matching the documented injection/exfiltration denylist table; error names the matched reason; nothing is written on rejection.
-- [ ] 2.3 Create `pkg/agentmemory/backup.go`: before a committed write, save the previous target content to `memory/.backups/<target>`; append one JSON line to `memory/memory_audit.jsonl` with `timestamp`, `target`, operation counts, `chars_before`, `chars_after`, and backup path; failed/rejected batches touch neither.
-- [ ] 2.4 Add the `restore` operation: replace the target with the backed-up content (atomic write), reject with a clear error when no backup exists, and record the restore itself in the audit log so it can be undone.
-- [ ] 2.5 Tests: duplicate rejection; over-budget error payload fields; batch that frees then adds succeeds; batch that ends over budget rejects with no partial write; each screened pattern/rare rune rejected; backup created only on commit; audit line fields; restore success/failure; restore recorded.
-- [ ] 2.6 Verify: `go test -tags goolm,stdjson ./pkg/agentmemory/...`.
+- [x] 2.1 Create `pkg/agentmemory/validate.go`: reject exact duplicate `add` (trimmed equality); validate the whole batch on its final state (used/max, exact characters to free, current entries in the error payload); follow `openspec/changes/curated-agent-memory/specs/agent-memory/spec.md` REQ-3/REQ-4.
+- [x] 2.2 Implement content screening: reject invisible/control runes (zero-width, bidi controls, non-printable control runes) and entries matching the documented injection/exfiltration denylist table; error names the matched reason; nothing is written on rejection.
+- [x] 2.3 Create `pkg/agentmemory/backup.go`: before a committed write, save the previous target content to `memory/.backups/<target>`; append one JSON line to `memory/memory_audit.jsonl` with `timestamp`, `target`, operation counts, `chars_before`, `chars_after`, and backup path; failed/rejected batches touch neither.
+- [x] 2.4 Add the `restore` operation: replace the target with the backed-up content (atomic write), reject with a clear error when no backup exists, and record the restore itself in the audit log so it can be undone.
+- [x] 2.5 Tests: duplicate rejection; over-budget error payload fields; batch that frees then adds succeeds; batch that ends over budget rejects with no partial write; each screened pattern/rare rune rejected; backup created only on commit; audit line fields; restore success/failure; restore recorded.
+- [x] 2.6 Verify: `go test -tags goolm,stdjson ./pkg/agentmemory/...`.
 - Suggested commit: `feat(memory): validate, screen, back up and restore memory writes`
 
 ## 3. `memory` builtin tool (`picoclaw-y61.3`)

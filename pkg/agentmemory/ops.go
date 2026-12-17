@@ -26,6 +26,16 @@ func (s *Store) Apply(target Target, maxChars int, ops []Op) (*Result, error) {
 	if len(ops) == 0 {
 		return nil, newError("invalid_ops", "operations must not be empty")
 	}
+	restoreCall := false
+	for _, op := range ops {
+		if op.Action == "restore" {
+			restoreCall = true
+			break
+		}
+	}
+	if restoreCall && len(ops) != 1 {
+		return nil, newError("invalid_ops", "restore must be the only operation in a batch")
+	}
 	maxChars = resolveMaxChars(target, maxChars)
 
 	s.mu.Lock()
@@ -34,6 +44,9 @@ func (s *Store) Apply(target Target, maxChars int, ops []Op) (*Result, error) {
 	doc, err := s.Load(target, maxChars)
 	if err != nil {
 		return nil, err
+	}
+	if restoreCall {
+		return s.restoreLocked(doc, maxChars)
 	}
 	before := cloneDocument(doc)
 	entries := append([]string(nil), doc.Entries...)
@@ -45,6 +58,9 @@ func (s *Store) Apply(target Target, maxChars int, ops []Op) (*Result, error) {
 			content := strings.TrimSpace(op.Content)
 			if content == "" {
 				return nil, newError("invalid_ops", "operation %d (add): content is required", i+1)
+			}
+			if err := screenEntry(content); err != nil {
+				return nil, err
 			}
 			entries = append(entries, content)
 			counts["add"]++
@@ -68,12 +84,15 @@ func (s *Store) Apply(target Target, maxChars int, ops []Op) (*Result, error) {
 			counts["remove"]++
 		default:
 			return nil, newError("invalid_ops",
-				"operation %d: unknown action %q (want add, patch, remove)", i+1, op.Action)
+				"operation %d: unknown action %q (want add, patch, remove, restore)", i+1, op.Action)
 		}
 	}
 
+	if err := validateFinalEntries(target, before, entries, maxChars); err != nil {
+		return nil, err
+	}
 	doc.Entries = entries
-	if err := s.saveLocked(doc); err != nil {
+	if err := s.commit(doc, before, counts); err != nil {
 		return nil, err
 	}
 	return &Result{Doc: doc, Before: before, Counts: counts}, nil
@@ -109,6 +128,11 @@ func applyPatch(entries []string, oldText, content string) ([]string, error) {
 
 	entry := entries[matchIdx]
 	updated := strings.TrimSpace(entry[:matchAt] + content + entry[matchAt+len(oldText):])
+	if updated != "" {
+		if err := screenEntry(updated); err != nil {
+			return nil, err
+		}
+	}
 	out := make([]string, 0, len(entries))
 	out = append(out, entries[:matchIdx]...)
 	if updated != "" {
