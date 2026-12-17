@@ -26,13 +26,13 @@ commit subject and never commit, close, or push.
 
 ## 1. Bounded workspace memory store (`picoclaw-y61.1`)
 
-- [ ] 1.1 Read `pkg/AGENTS.md`, `pkg/agent/memory.go`, and `pkg/agent/context.go:187,203-204,328-341,556-562,765-792` to confirm the current free-form rendering paths.
-- [ ] 1.2 Create `pkg/agentmemory/store.go`: targets `memory` (`<workspace>/memory/MEMORY.md`) and `user` (`<workspace>/USER.md`); canonical entries separated by a line containing only `§`; load splits on `§` lines, trims, drops empties; a file without `§` loads as one legacy entry without writing back; save is atomic (temp + rename) under an in-process per-store mutex.
-- [ ] 1.3 Add rune usage counting over the canonical serialized entries plus separators (header excluded) and budget values 2200 / 1375 (overridable by caller).
-- [ ] 1.4 Create `pkg/agentmemory/ops.go`: batch application of `add`, `patch`, and `remove` on an in-memory copy; unique-substring matching for `patch` (replace only that span, keep the rest) and `remove`; zero or multiple matches return an error listing the current entries / closest matches; batch operations apply in order.
-- [ ] 1.5 Create `pkg/agentmemory/render.go`: render header (`name [NN% — used/max chars]`), entries joined for prompt display, and the curation guidance text (save durable preferences, environment facts, conventions, corrections; skip trivia, raw data, ephemeral context; consolidate at ≥80%); keep any tool-name mention parameterized so group 4 can gate it.
-- [ ] 1.6 Tests (`pkg/agentmemory/*_test.go`): round-trip parse/serialize; legacy file load leaves bytes identical; empty file; usage counts multi-byte runes; atomic write failure leaves prior content; add/patch/remove happy paths; zero-match and multi-match errors; batch order.
-- [ ] 1.7 Verify: `go test -tags goolm,stdjson ./pkg/agentmemory/...`; report the command and output.
+- [x] 1.1 Read `pkg/AGENTS.md`, `pkg/agent/memory.go`, and `pkg/agent/context.go:187,203-204,328-341,556-562,765-792` to confirm the current free-form rendering paths.
+- [x] 1.2 Create `pkg/agentmemory/store.go`: targets `memory` (`<workspace>/memory/MEMORY.md`) and `user` (`<workspace>/USER.md`); canonical entries separated by a line containing only `§`; load splits on `§` lines, trims, drops empties; a file without `§` loads as one legacy entry without writing back; save is atomic (temp + rename) under an in-process per-store mutex.
+- [x] 1.3 Add rune usage counting over the canonical serialized entries plus separators (header excluded) and budget values 2200 / 1375 (overridable by caller).
+- [x] 1.4 Create `pkg/agentmemory/ops.go`: batch application of `add`, `patch`, and `remove` on an in-memory copy; unique-substring matching for `patch` (replace only that span, keep the rest) and `remove`; zero or multiple matches return an error listing the current entries / closest matches; batch operations apply in order.
+- [x] 1.5 Create `pkg/agentmemory/render.go`: render header (`name [NN% — used/max chars]`), entries joined for prompt display, and the curation guidance text (save durable preferences, environment facts, conventions, corrections; skip trivia, raw data, ephemeral context; consolidate at ≥80%); keep any tool-name mention parameterized so group 4 can gate it.
+- [x] 1.6 Tests (`pkg/agentmemory/*_test.go`): round-trip parse/serialize; legacy file load leaves bytes identical; empty file; usage counts multi-byte runes; atomic write failure leaves prior content; add/patch/remove happy paths; zero-match and multi-match errors; batch order.
+- [x] 1.7 Verify: `go test -tags goolm,stdjson ./pkg/agentmemory/...`; report the command and output.
 - Suggested commit: `feat(memory): add bounded workspace memory store`
 
 ## 2. Validation, screening, backup and restore (`picoclaw-y61.2`)
