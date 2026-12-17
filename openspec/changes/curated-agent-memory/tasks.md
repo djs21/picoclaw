@@ -97,10 +97,21 @@ commit subject and never commit, close, or push.
 
 ## 8. Verification and acceptance (`picoclaw-y61.8`)
 
-- [ ] 8.1 Build: `go build -tags goolm,stdjson ./...`.
-- [ ] 8.2 Core suite: `go test -tags goolm,stdjson $(go list ./... | grep -v "github.com/sipeed/picoclaw/web/")`.
-- [ ] 8.3 Web suite: `go test -tags goolm,stdjson $(go list ./... | grep "picoclaw/web/")`.
-- [ ] 8.4 End-to-end scenario test (new or scripted): over-budget legacy `MEMORY.md` → prompt clipped with overflow note → `memory` add rejected with exact chars to free and current entries → consolidation batch succeeds → `restore` returns previous content → `edit_file` on managed path refused while enabled.
-- [ ] 8.5 Disabled regression check: with `tools.memory.enabled=false`, prompt memory output and edit behavior match pre-change fixtures exactly.
-- [ ] 8.6 Record commands and results; open `openspec/changes/curated-agent-memory/` status shows all artifacts complete; report any open findings.
+- [x] 8.1 Build: `go build -tags goolm,stdjson ./...`.
+- [x] 8.2 Core suite: `go test -tags goolm,stdjson $(go list ./... | grep -v "github.com/sipeed/picoclaw/web/")`.
+- [x] 8.3 Web suite: `go test -tags goolm,stdjson $(go list ./... | grep "picoclaw/web/")`.
+- [x] 8.4 End-to-end scenario test (new or scripted): over-budget legacy `MEMORY.md` → prompt clipped with overflow note → `memory` add rejected with exact chars to free and current entries → consolidation batch succeeds → `restore` returns previous content → `edit_file` on managed path refused while enabled.
+- [x] 8.5 Disabled regression check: with `tools.memory.enabled=false`, prompt memory output and edit behavior match pre-change fixtures exactly.
+- [x] 8.6 Record commands and results; open `openspec/changes/curated-agent-memory/` status shows all artifacts complete; report any open findings.
 - Suggested commit: verification only (no code change unless a failure requires a fix).
+
+## Verification log
+
+Run in the `feat/curated-agent-memory` worktree with Go 1.27.4 (linux/amd64):
+
+- `go build -tags goolm,stdjson ./...` — success (only cgo sqlite3 compiler warnings).
+- `go test -tags goolm,stdjson $(go list ./... | grep -v "github.com/sipeed/picoclaw/web/")` — 84 packages ok, 0 failures.
+- `go test -tags goolm,stdjson $(go list ./... | grep "github.com/sipeed/picoclaw/web/")` — all packages ok.
+- `go test -tags goolm,stdjson ./pkg/agent/ -run 'TestCuratedMemory'` — end-to-end scenario and disabled legacy fixture pass.
+- `openspec validate curated-agent-memory --json` — valid: true, 0 issues; `openspec status` — 4/4 artifacts complete.
+- `bash scripts/lint-docs.sh` — `docs lint: OK`.
