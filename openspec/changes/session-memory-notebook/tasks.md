@@ -74,11 +74,11 @@ decisions are in `design.md` D1..D11.
 
 ## 5. Docs and DOX (`picoclaw-2m4.5`)
 
-- [ ] 5.1 Update `docs/guides/configuration.md`: context manager table/example for `"notebook"` and `context_manager_config` settings (`summaryMaxTokens`, `vccBudgetRatio`, `observerTimeoutSeconds`, `observerChunkMaxTokens` with defaults), sidecar path `<session base>.notebook.jsonl`, combined summary separator and budget split, synchronous observer with timeout/graceful fallback/strict source refs, coverage catch-up, Clear removing the sidecar, opt-in/rollback (`"vcc"`/`"legacy"`).
-- [ ] 5.2 Update `docs/reference/tools_configuration.md`: `vcc_recall` registration under `"vcc"` and `"notebook"`, lazy-loading behavior, new `id` parameter with 12-hex format, observation + exact `#N` source output, invalid/unknown/missing-source behavior, and note that transcript modes are unchanged.
-- [ ] 5.3 Add `pkg/sessionnotes/AGENTS.md` (purpose, ownership, ledger/validation/renderer/recall contracts, verification) and update `pkg/AGENTS.md` (new package bullet + Child DOX Index entry), `pkg/agent/AGENTS.md` (notebook manager/observer contract), and `pkg/tools/AGENTS.md` (`vcc_recall` registered for `vcc` and `notebook`, observation-id lookup).
-- [ ] 5.4 Verify: `bash scripts/lint-docs.sh`; grep that `"notebook"`, the four setting names, `.notebook.jsonl`, and the `id`/12-hex recall contract appear consistently in docs, design, and source references.
-- [ ] 5.5 Report the commands and output.
+- [x] 5.1 Update `docs/guides/configuration.md`: context manager table/example for `"notebook"` and `context_manager_config` settings (`summaryMaxTokens`, `vccBudgetRatio`, `observerTimeoutSeconds`, `observerChunkMaxTokens` with defaults), sidecar path `<session base>.notebook.jsonl`, combined summary separator and budget split, synchronous observer with timeout/graceful fallback/strict source refs, coverage catch-up, Clear removing the sidecar, opt-in/rollback (`"vcc"`/`"legacy"`).
+- [x] 5.2 Update `docs/reference/tools_configuration.md`: `vcc_recall` registration under `"vcc"` and `"notebook"`, lazy-loading behavior, new `id` parameter with 12-hex format, observation + exact `#N` source output, invalid/unknown/missing-source behavior, and note that transcript modes are unchanged.
+- [x] 5.3 Add `pkg/sessionnotes/AGENTS.md` (purpose, ownership, ledger/validation/renderer/recall contracts, verification) and update `pkg/AGENTS.md` (new package bullet + Child DOX Index entry), `pkg/agent/AGENTS.md` (notebook manager/observer contract), and `pkg/tools/AGENTS.md` (`vcc_recall` registered for `vcc` and `notebook`, observation-id lookup).
+- [x] 5.4 Verify: `bash scripts/lint-docs.sh`; grep that `"notebook"`, the four setting names, `.notebook.jsonl`, and the `id`/12-hex recall contract appear consistently in docs, design, and source references.
+- [x] 5.5 Report the commands and output.
 - Suggested commit: `docs(notebook): document session notebook manager and observation recall`
 
 ## 6. Verification and acceptance (`picoclaw-2m4.6`)

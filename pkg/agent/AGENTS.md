@@ -24,6 +24,14 @@ Parent: `pkg/AGENTS.md`.
   transcript (`TruncateHistory`, not an empty `SetHistory`), must be
   reason-aware, and must pass `SourceIndices` so `(#N)` refs remain
   resolvable.
+- Opt-in `notebook` context manager (`context_notebook.go`, `notebook_observer.go`):
+  composes `pkg/sessionnotes` observations with the deterministic VCC summary, uses the
+  session provider/model in a synchronous timeout-bounded observer with no tools, records
+  only validated passes, logs and skips observer failures without blocking compaction,
+  catches up uncovered raw `#N` entries via the coverage frontier, splits previous combined
+  summaries at the separator only when the notebook preamble identifies them, serializes
+  per-session compactions, and emits compress/summarize events. `Clear` removes the sidecar.
+  `instance.go` registers `vcc_recall` for `context_manager` `"vcc"` or `"notebook"`.
 
 ## Work Guidance
 

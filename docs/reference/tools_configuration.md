@@ -329,7 +329,7 @@ Include `message` in `core_tools` when agents must send files or media. A hidden
 
 ### `vcc_recall`
 
-`vcc_recall` is registered only when `agents.defaults.context_manager` is `"vcc"`. When `tools.lazy_loading.enabled` is `true` (and `"vcc_recall"` is not in `core_tools`), it is registered as deferred: its full parameter schema is hidden from initial tool definitions, a compact entry appears in the system-prompt manifest, and it is promoted via `load_tool`, `tool_search_tool_regex`, or `AutoPromote` on a direct call when `auto_intercept` is `true`.
+`vcc_recall` is registered when `agents.defaults.context_manager` is `"vcc"` or `"notebook"`. When `tools.lazy_loading.enabled` is `true` (and `"vcc_recall"` is not in `core_tools`), it is registered as deferred: its full parameter schema is hidden from initial tool definitions, a compact entry appears in the system-prompt manifest, and it is promoted via `load_tool`, `tool_search_tool_regex`, or `AutoPromote` on a direct call when `auto_intercept` is `true`.
 
 - **Selectors** (one per call):
   1. `query`: keyword/BM25 search (regex also accepted), `PAGE_SIZE=5` per page.
@@ -337,6 +337,7 @@ Include `message` in `core_tools` when agents must send files or media. A hidden
   3. `expand`: `[N, ...]` full text of those entries.
   4. `mode="touched"`: files worked on, aggregated by path with their `#N`.
   5. no selector: the last `RECENT_COUNT=25` entries.
+  6. `id`: a Session Notebook observation id (12 lowercase hex, for the current session only) returns that observation with its exact `#N` source entries in source order; it takes precedence over transcript selectors. Invalid formats return an error naming the required 12-hex format; unknown ids return a plain "no observation with id" message; missing/unparsable source entries are reported as unavailable while the observation and other sources are returned. Transcript modes are unchanged.
 - **`page`** is 1-based and applies to `query`, `range`, and `mode="touched"`; an argument the selected mode cannot use is named in the output instead of being dropped silently.
 - **`#N` references**: 0-based JSONL line indices in the current session transcript.
 - **Output cap**: responses are capped at 50 KB (`50 * 1024` bytes).

@@ -20,6 +20,11 @@ tool-removal procedure (reference commit `d3ba5737`, i2c/spi/serial prune).
   `memory/.backups/` and appends `memory/memory_audit.jsonl`; screening and the
   `edit_file` path guard are guardrails, not security boundaries (`exec` is a
   documented escape hatch).
+- Session notebook context (`pkg/sessionnotes`): opt-in `context_manager: "notebook"`
+  stores append-only per-session observations in `<session base>.notebook.jsonl` (deterministic
+  12-hex ids, source `#N` refs, shared screening, coverage frontier); `pkg/agent` renders them
+  together with the deterministic VCC summary, and `vcc_recall` resolves observation ids to
+  exact source entries. Existing `legacy`/`vcc`/`seahorse` behavior stays unchanged.
 - Single Go module (`go.mod` at repo root). Plain `go build ./...` fails without
   `-tags goolm,stdjson`.
 - Removing a tool is cross-cutting: tool package, registration, config fields
@@ -39,3 +44,4 @@ tool-removal procedure (reference commit `d3ba5737`, i2c/spi/serial prune).
 - `pkg/channels/AGENTS.md` — chat channel implementations.
 - `pkg/providers/AGENTS.md` — LLM provider implementations.
 - `pkg/agentmemory/AGENTS.md` — bounded workspace memory stores, validation, backup, audit.
+- `pkg/sessionnotes/AGENTS.md` — session notebook ledger, validation, renderer, observation-id recall.

@@ -55,7 +55,7 @@ PicoClaw stores data in your configured workspace (default: `~/.picoclaw/workspa
 
 ```
 ~/.picoclaw/workspace/
-├── sessions/          # Conversation sessions and history
+├── sessions/          # Conversation sessions and history (JSONL + .notebook.jsonl sidecars)
 ├── memory/           # Bounded long-term memory (MEMORY.md), .backups/, memory_audit.jsonl
 ├── state/            # Persistent state (last channel, etc.)
 ├── cron/             # Scheduled jobs database
@@ -188,10 +188,10 @@ Example clean web policy:
 
 | Config Key | Type | Default | Description |
 |------------|------|---------|-------------|
-| `agents.defaults.context_manager` | string | `"legacy"` | Context manager implementation: `"legacy"` (hardcoded fallback), `"seahorse"` (SQLite-backed, platform-gated), or `"vcc"` (deterministic VCC conversation compiler). Unknown names silently fall back to `legacy`. |
-| `agents.defaults.context_manager_config` | object | `{}` | Implementation-specific settings. For `"vcc"` no special settings are required; defaults come from `vcc.Settings`. |
+| `agents.defaults.context_manager` | string | `"legacy"` | Context manager implementation: `"legacy"` (hardcoded fallback), `"seahorse"` (SQLite-backed, platform-gated), `"vcc"` (deterministic VCC conversation compiler), or `"notebook"` (opt-in VCC + session notebook). Unknown names silently fall back to `legacy`. |
+| `agents.defaults.context_manager_config` | object | `{}` | Implementation-specific settings. For `"vcc"` no special settings are required; defaults come from `vcc.Settings`. For `"notebook"`, see the notebook settings table below. |
 
-The `"vcc"` context manager is the deterministic VCC conversation compiler: it makes **zero LLM calls**, has **flat cost**, and merges sticky sections across compactions. Instead of relying on an LLM to summarize, it emits `vcc_recall` notes referencing `#N` (0-based JSONL line indices) for messages dropped from active context. The `vcc_recall` tool is registered automatically only when `agents.defaults.context_manager` is `"vcc"`. Session JSONL transcripts are append-only during compaction (`TruncateHistory` advances `HistoryOffset` without deleting lines), so `#N` references remain stable for recall.
+The `"vcc"` context manager is the deterministic VCC conversation compiler: it makes **zero LLM calls**, has **flat cost**, and merges sticky sections across compactions. Instead of relying on an LLM to summarize, it emits `vcc_recall` notes referencing `#N` (0-based JSONL line indices) for messages dropped from active context. The `vcc_recall` tool is registered automatically when `agents.defaults.context_manager` is `"vcc"` or `"notebook"`. Session JSONL transcripts are append-only during compaction (`TruncateHistory` advances `HistoryOffset` without deleting lines), so `#N` references remain stable for recall.
 
 Example:
 
@@ -205,6 +205,54 @@ Example:
   }
 }
 ```
+
+### Session Notebook (`context_manager: "notebook"`)
+
+The `"notebook"` context manager is an opt-in composite of the deterministic VCC summary and an append-only per-session notebook of short observations. Default `legacy`, `vcc`, and `seahorse` behavior is unchanged. It stores ledger records in a sidecar next to the session file:
+
+```
+<sessions dir>/<sanitized session base>.notebook.jsonl
+```
+
+Each line is one completed observer pass (`type: "observer_pass"`, `covered_through`, `created_at`, `observations[{id, content, source_indices}]`). Observation ids are 12 lowercase hex characters derived deterministically from the session key, trimmed content, and sorted source indices. Loading skips malformed/unknown lines; projections dedupe ids keeping the first occurrence and track the coverage frontier from `covered_through` (starts at `-1`). Session JSONL and metadata are never rewritten; raw transcript lines stay addressable.
+
+Settings live under `agents.defaults.context_manager_config` using camelCase keys:
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `summaryMaxTokens` | int | `1600` | Total summary token budget; capped by the request budget when smaller |
+| `vccBudgetRatio` | float | `0.4` | Share of the total budget allocated to the VCC half |
+| `observerTimeoutSeconds` | int | `30` | Timeout for one synchronous observer provider call |
+| `observerChunkMaxTokens` | int | `1500` | Token cap for the uncovered transcript chunk sent to the observer |
+
+Missing, malformed/invalid values fall back to defaults; malformed JSON causes factory construction to fail and the manager falls back to `legacy`. On each compaction the manager:
+
+1. Runs the **synchronous observer** on the prefix being cut, only for uncovered source entries in the session's `#N` space (bounded by `observerChunkMaxTokens`). The observer uses the session agent's configured provider/model with no tools and the timeout above, and must return one JSON object `{"observations":[{"content":"...","source_indices":[12,15]}]}` (or an empty observations list). Content must be single-line, non-empty, at most 400 runes, pass the shared workspace-memory instruction/exfiltration/invisible-rune screening guardrail, and cite sorted unique source indices inside the allowed chunk. A valid empty list advances coverage; any timeout, provider error, malformed response, or rejected observation logs a warning, writes no ledger line, and leaves coverage unchanged so the next compaction catches up from the append-only transcript. Observer failure never blocks compaction.
+2. Compiles the VCC summary deterministically, passing only the VCC half of a previous combined summary (`\n\n---\n\n` separator) as its previous summary. The VCC half is fitted to `summaryMaxTokens * vccBudgetRatio`; the notebook budget is the remaining total budget after the actual VCC tokens and a 20-token separator reserve. If the remaining notebook budget is below 32 tokens the notebook section is omitted and the VCC summary is stored alone.
+3. Renders the notebook deterministically without LLM calls: a `## Session Notebook` preamble, then the newest observations (line cost `ceil(runes/4)+1`) that fit the budget, rendered chronologically as `[<id>] #12,#15 <content>`, plus an omitted-count note when older observations were dropped. Observations are considered in conflict order with the most recent winning and point to `vcc_recall` by id for exact source entries.
+4. Stores `<notebook section>\n\n---\n\n<vcc summary>` (or the VCC summary alone), truncates active history (`TruncateHistory(0)`), saves the session, and emits the usual compress/summarize events. Per-session compaction is serialized in-process. `Clear` resets history/summary and removes the session's notebook sidecar.
+
+`vcc_recall` accepts a notebook observation `id` (12 lowercase hex) and returns the observation plus its exact `#N` source entries from the current session's transcript; missing/unparsable sources are reported as unavailable. It still supports all existing transcript retrieval modes. The sidecar is separate from bounded workspace memory (`memory/MEMORY.md`, `USER.md`); deleting a notebook sidecar is safe and old sidecars are ignored when another context manager is selected.
+
+Example:
+
+```json
+{
+  "agents": {
+    "defaults": {
+      "context_manager": "notebook",
+      "context_manager_config": {
+        "summaryMaxTokens": 1600,
+        "vccBudgetRatio": 0.4,
+        "observerTimeoutSeconds": 30,
+        "observerChunkMaxTokens": 1500
+      }
+    }
+  }
+}
+```
+
+To roll back, set `context_manager` back to `"vcc"` or `"legacy"` (or remove it); existing session history and summaries remain readable.
 
 These can also be overridden with environment variables `PICOCLAW_AGENTS_DEFAULTS_CONTEXT_MANAGER` and `PICOCLAW_AGENTS_DEFAULTS_CONTEXT_MANAGER_CONFIG`.
 
