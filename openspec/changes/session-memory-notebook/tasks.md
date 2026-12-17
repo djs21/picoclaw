@@ -83,10 +83,26 @@ decisions are in `design.md` D1..D11.
 
 ## 6. Verification and acceptance (`picoclaw-2m4.6`)
 
-- [ ] 6.1 Build: `go build -tags goolm,stdjson ./...`.
-- [ ] 6.2 Core suite: `go test -tags goolm,stdjson $(go list ./... | grep -v "github.com/sipeed/picoclaw/web/")`.
-- [ ] 6.3 Web suite: `go test -tags goolm,stdjson $(go list ./... | grep "github.com/sipeed/picoclaw/web/")`.
-- [ ] 6.4 End-to-end scenario test (`pkg/agent/context_notebook_e2e_test.go`): long session with fake provider → `Compact` records validated observations with deterministic 12-hex ids and source `#N` refs → stored summary has notebook section + `\n\n---\n\n` + VCC summary → raw JSONL lines intact and `#N` refs resolvable → `vcc_recall({id})` returns exact source entries → second compaction reuses coverage and makes no observer call when nothing new → observer timeout/error compacts VCC-only and next compaction catches up uncovered entries → `Clear` removes sidecar → setting `context_manager` back to `"vcc"`/`"legacy"` leaves behavior unchanged.
-- [ ] 6.5 Run `openspec validate session-memory-notebook --json` (valid, 0 issues) and `openspec status --change session-memory-notebook` (4/4 artifacts complete); record all commands and results in a `## Verification log` section at the bottom of this file.
-- [ ] 6.6 Report any open findings (budget defaults, observer latencies, ledger sizes) for the follow-up decision point.
+- [x] 6.1 Build: `go build -tags goolm,stdjson ./...`.
+- [x] 6.2 Core suite: `go test -tags goolm,stdjson $(go list ./... | grep -v "github.com/sipeed/picoclaw/web/")`.
+- [x] 6.3 Web suite: `go test -tags goolm,stdjson $(go list ./... | grep "github.com/sipeed/picoclaw/web/")`.
+- [x] 6.4 End-to-end scenario test (`pkg/agent/context_notebook_e2e_test.go`): long session with fake provider → `Compact` records validated observations with deterministic 12-hex ids and source `#N` refs → stored summary has notebook section + `\n\n---\n\n` + VCC summary → raw JSONL lines intact and `#N` refs resolvable → `vcc_recall({id})` returns exact source entries → second compaction reuses coverage and makes no observer call when nothing new → observer timeout/error compacts VCC-only and next compaction catches up uncovered entries → `Clear` removes sidecar → setting `context_manager` back to `"vcc"`/`"legacy"` leaves behavior unchanged.
+- [x] 6.5 Run `openspec validate session-memory-notebook --json` (valid, 0 issues) and `openspec status --change session-memory-notebook` (4/4 artifacts complete); record all commands and results in a `## Verification log` section at the bottom of this file.
+- [x] 6.6 Report any open findings (budget defaults, observer latencies, ledger sizes) for the follow-up decision point.
 - Suggested commit: verification only (no code change unless a failure requires a fix).
+
+
+## Verification log
+
+- `go build -tags goolm,stdjson ./...` → BUILD_OK.
+- `go test -tags goolm,stdjson ./pkg/sessionnotes/... ./pkg/memory/... ./pkg/agentmemory/...` → passed (pkg/sessionnotes 0.011s, pkg/memory 0.216s, pkg/agentmemory 0.035s; group 1).
+- `go test -tags goolm,stdjson ./pkg/sessionnotes/... ./pkg/tools/... ./pkg/agent/...` → passed (pkg/sessionnotes 0.011s, pkg/tools 13.171s, pkg/tools/fs 0.025s, pkg/tools/integration 0.235s, pkg/tools/shared 0.004s, pkg/agent 68.656s; group 4; package agent 68.806s earlier for group 3).
+- `go test -tags goolm,stdjson ./pkg/agent/ -run 'TestNotebookEndToEnd' -v` → PASS (TestNotebookEndToEndScenario, TestNotebookEndToEndTimeoutAndCatchUp, TestNotebookEndToEndOtherManagersUnchanged).
+- Core suite `go test -tags goolm,stdjson $(go list ./... | grep -v "github.com/sipeed/picoclaw/web/")` → core_exit=0, 85 ok, 0 FAIL.
+- Web suite `go test -tags goolm,stdjson $(go list ./... | grep "github.com/sipeed/picoclaw/web/")` → web_exit=0 (backend, backend/api, launcherconfig, middleware, utils ok).
+- `openspec validate session-memory-notebook --json` → valid true, 0 issues.
+- `openspec status --change session-memory-notebook` → Progress 4/4 artifacts complete.
+- `bash scripts/lint-docs.sh` → docs lint: OK.
+- `sbeads doctor` → jsonl export synced with `--fix`; no failures after fix.
+
+Open findings for follow-up tuning: default `summaryMaxTokens` 1600 / `vccBudgetRatio` 0.4 / observer chunk 1500 should be tuned on real long sessions; the synchronous observer adds up to its configured timeout to compaction latency when the provider hangs; the ledger is append-only and grows without a reflector/dropper in this subset; duplicate observations across passes with different source refs are not semantically folded (deterministic ids dedupe identical content+refs only); `vcc_recall` now serves both `vcc` and `notebook` managers by design.
