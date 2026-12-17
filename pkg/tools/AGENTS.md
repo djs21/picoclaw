@@ -33,9 +33,12 @@ Parent: `pkg/AGENTS.md`.
   session ID captured at construction or registration time.
 - Tools that read session storage must use `memory.SessionFileBase` /
   `memory.SessionJSONLPath` so session filename rules have a single owner.
-- `vcc_recall` is registered conditionally in `pkg/agent/instance.go` only
-  when `context_manager=vcc`, so it is excluded from the dashboard catalog in
-  `web/backend/api/tools.go` and `IsToolEnabled`.
+- `vcc_recall` is registered conditionally in `pkg/agent/instance.go` when
+  `context_manager` is `vcc` or `notebook`, so it is excluded from the dashboard catalog in
+  `web/backend/api/tools.go` and `IsToolEnabled`. Its `id` parameter validates a 12-lowercase-hex
+  observation id and resolves it only in the current session's notebook sidecar, returning the
+  observation plus exact `#N` source entries (missing/unparsable sources reported unavailable);
+  existing transcript modes and the 50 KB output cap remain unchanged.
 - `memory` (`pkg/tools/memory.go`) is registered per instance in
   `pkg/agent/instance.go` only when `tools.memory.enabled` and is catalog-listed
   (`web/backend/api/tools.go`, config key `memory`). While enabled, `edit_file`

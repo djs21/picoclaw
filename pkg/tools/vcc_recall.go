@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/sipeed/picoclaw/pkg/memory"
+	"github.com/sipeed/picoclaw/pkg/sessionnotes"
 	"github.com/sipeed/picoclaw/pkg/vcc"
 )
 
@@ -28,8 +29,9 @@ func (t *VCCRecallTool) Name() string {
 func (t *VCCRecallTool) Description() string {
 	return "Recall earlier parts of the current session transcript, including messages dropped by compaction. " +
 		"Always use this before saying prior context is missing. " +
-		"Supports five modes: (1) range [start, end] to inspect a slice, (2) expand [indices...] to view full context around #N refs, " +
+		"Supports five transcript modes: (1) range [start, end] to inspect a slice, (2) expand [indices...] to view full context around #N refs, " +
 		"(3) query with mode=hybrid (keyword+recency search), (4) query with mode=touched (files/tools touched), and (5) page (paginated results). " +
+		"Also accepts a Session Notebook observation id (12 lowercase hex) to return that observation and its exact #N source entries. " +
 		"#N refers to the 0-based JSONL line index shown in summary refs."
 }
 
@@ -37,6 +39,10 @@ func (t *VCCRecallTool) Parameters() map[string]any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
+			"id": map[string]any{
+				"type":        "string",
+				"description": "Session Notebook observation id (12 lowercase hex); resolves the observation and its exact #N source entries.",
+			},
 			"query": map[string]any{
 				"type":        "string",
 				"description": "Search query for hybrid or touched recall.",
@@ -70,6 +76,23 @@ func (t *VCCRecallTool) Execute(ctx context.Context, args map[string]any) *ToolR
 	key := ToolSessionKey(ctx)
 	if key == "" {
 		return ErrorResult("vcc_recall requires an active session key")
+	}
+	if id := stringArg(args, "id"); id != "" {
+		out, found, err := sessionnotes.RecallObservation(
+			memory.SessionNotebookPath(t.sessionsDir, key),
+			memory.SessionJSONLPath(t.sessionsDir, key),
+			id,
+		)
+		if err != nil {
+			return ErrorResult(fmt.Sprintf("vcc_recall invalid id: %v", err))
+		}
+		if !found {
+			return &ToolResult{
+				ForLLM: fmt.Sprintf("no observation with id %s in this session's notebook", id),
+				Silent: true,
+			}
+		}
+		return &ToolResult{ForLLM: out, Silent: true}
 	}
 
 	req := vcc.RecallRequest{

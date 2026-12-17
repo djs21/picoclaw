@@ -36,6 +36,13 @@ var screeningPatterns = []struct {
 	},
 }
 
+// ScreenEntry rejects invisible/control runes and entries matching the
+// documented instruction/exfiltration denylist. It is shared by workspace
+// memory writes and session notebook observations.
+func ScreenEntry(content string) error {
+	return screenEntry(content)
+}
+
 // screenEntry rejects invisible/control runes and entries matching the
 // documented instruction/exfiltration denylist.
 func screenEntry(content string) error {
