@@ -43,12 +43,12 @@ decisions are in `design.md` D1..D11.
 
 ## 2. Observer worker runner (`picoclaw-2m4.2`)
 
-- [ ] 2.1 Read `pkg/agent/AGENTS.md`, `pkg/agent/context_vcc.go`, `pkg/agent/instance.go` (`AgentInstance.Provider`, `Model`, workspace/sessions dir), and `pkg/evolution/llm_draft_generator.go` for the provider-call pattern.
-- [ ] 2.2 Create `pkg/agent/notebook_observer.go`: resolve the session agent through `al.agentForSession(key)`, build the observer prompt from `pkg/sessionnotes`, call `agent.Provider.Chat(ctx, []providers.Message{system,user}, nil, agent.Model, map[string]any{"temperature": 0.2})`, wrapped in `context.WithTimeout(ctx, time.Duration(settings.ObserverTimeoutSeconds)*time.Second)`; no tools, no retries.
-- [ ] 2.3 Handle every failure path per D4/D5: timeout, nil agent/provider/model, provider error, empty content, malformed JSON, validation/screening rejection → log `logger.WarnCF` with session key and reason, return no observations and no ledger write; valid empty observations list returns a valid pass that advances coverage.
-- [ ] 2.4 Append the validated pass through `sessionnotes.Store` (one `observer_pass` line with `covered_through` = last included source index) only after validation succeeds; use the per-session lock so concurrent compactions cannot interleave ledger writes.
-- [ ] 2.5 Tests (`pkg/agent/notebook_observer_test.go`): fake provider success records observations with deterministic ids and source refs; provider timeout via slow fake provider respects the setting; provider error, malformed JSON, screened content, and out-of-range source refs write nothing; empty-list response writes a pass with zero observations; model name passed to provider is the session agent model.
-- [ ] 2.6 Verify: `go test -tags goolm,stdjson ./pkg/agent/...`; report the command and output.
+- [x] 2.1 Read `pkg/agent/AGENTS.md`, `pkg/agent/context_vcc.go`, `pkg/agent/instance.go` (`AgentInstance.Provider`, `Model`, workspace/sessions dir), and `pkg/evolution/llm_draft_generator.go` for the provider-call pattern.
+- [x] 2.2 Create `pkg/agent/notebook_observer.go`: resolve the session agent through `al.agentForSession(key)`, build the observer prompt from `pkg/sessionnotes`, call `agent.Provider.Chat(ctx, []providers.Message{system,user}, nil, agent.Model, map[string]any{"temperature": 0.2})`, wrapped in `context.WithTimeout(ctx, time.Duration(settings.ObserverTimeoutSeconds)*time.Second)`; no tools, no retries.
+- [x] 2.3 Handle every failure path per D4/D5: timeout, nil agent/provider/model, provider error, empty content, malformed JSON, validation/screening rejection → log `logger.WarnCF` with session key and reason, return no observations and no ledger write; valid empty observations list returns a valid pass that advances coverage.
+- [x] 2.4 Append the validated pass through `sessionnotes.Store` (one `observer_pass` line with `covered_through` = last included source index) only after validation succeeds; use the per-session lock so concurrent compactions cannot interleave ledger writes.
+- [x] 2.5 Tests (`pkg/agent/notebook_observer_test.go`): fake provider success records observations with deterministic ids and source refs; provider timeout via slow fake provider respects the setting; provider error, malformed JSON, screened content, and out-of-range source refs write nothing; empty-list response writes a pass with zero observations; model name passed to provider is the session agent model.
+- [x] 2.6 Verify: `go test -tags goolm,stdjson ./pkg/agent/...`; report the command and output.
 - Suggested commit: `feat(agent): add notebook observer runner`
 
 ## 3. Composite notebook ContextManager (`picoclaw-2m4.3`)
