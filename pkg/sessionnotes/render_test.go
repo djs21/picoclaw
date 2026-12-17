@@ -73,8 +73,8 @@ func TestRenderNotebookSectionMultiSourceAndTinyBudget(t *testing.T) {
 }
 
 func TestSummarySplitJoinAndBudgets(t *testing.T) {
-	joined := JoinSummary("memory part", "vcc part")
-	if joined != "memory part"+Separator+"vcc part" {
+	joined := JoinSummary("## Session Notebook\n\nmemory part", "vcc part")
+	if joined != "## Session Notebook\n\nmemory part"+Separator+"vcc part" {
 		t.Fatalf("JoinSummary = %q", joined)
 	}
 	if got := JoinSummary("", "vcc part"); got != "vcc part" {
@@ -84,7 +84,7 @@ func TestSummarySplitJoinAndBudgets(t *testing.T) {
 		t.Fatalf("JoinSummary empty vcc = %q", got)
 	}
 	mem, vccPart, ok := SplitSummary(joined)
-	if !ok || mem != "memory part" || vccPart != "vcc part" {
+	if !ok || mem != "## Session Notebook\n\nmemory part" || vccPart != "vcc part" {
 		t.Fatalf("SplitSummary = %q, %q, %v", mem, vccPart, ok)
 	}
 	mem, vccPart, ok = SplitSummary("plain summary")

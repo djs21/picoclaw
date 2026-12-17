@@ -36,7 +36,7 @@ func TestObservationIDDeterministic(t *testing.T) {
 func TestStoreAppendProjectAndSkipCorrupt(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "telegram_123.notebook.jsonl")
 	store := NewStore(path)
-	if p, err := store.Project(); err != nil || p.Coverage != 0 || len(p.Observations) != 0 {
+	if p, err := store.Project(); err != nil || p.Coverage != -1 || len(p.Observations) != 0 {
 		t.Fatalf("empty Project = %+v, %v", p, err)
 	}
 

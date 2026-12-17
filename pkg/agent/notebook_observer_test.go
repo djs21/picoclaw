@@ -194,7 +194,7 @@ func TestNotebookObserverFailuresWriteNothing(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Project: %v", err)
 			}
-			if proj.Coverage != 0 || len(proj.Observations) != 0 {
+			if proj.Coverage != -1 || len(proj.Observations) != 0 {
 				t.Fatalf("failed observer wrote ledger: %+v", proj)
 			}
 		})

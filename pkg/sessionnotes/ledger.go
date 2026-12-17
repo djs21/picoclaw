@@ -207,7 +207,7 @@ func (s *Store) loadLocked() ([]ObserverPass, error) {
 // Project returns the deduplicated observation list and coverage frontier.
 func (s *Store) Project() (Projection, error) {
 	if s == nil || s.path == "" {
-		return Projection{}, nil
+		return Projection{Observations: []Observation{}, Coverage: -1}, nil
 	}
 	mu := lockForPath(s.path)
 	mu.Lock()
@@ -217,7 +217,7 @@ func (s *Store) Project() (Projection, error) {
 		return Projection{}, err
 	}
 	seen := make(map[string]struct{})
-	proj := Projection{Observations: []Observation{}}
+	proj := Projection{Observations: []Observation{}, Coverage: -1}
 	for _, pass := range passes {
 		if pass.CoveredThrough > proj.Coverage {
 			proj.Coverage = pass.CoveredThrough

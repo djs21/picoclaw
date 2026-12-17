@@ -125,11 +125,16 @@ func JoinSummary(memoryPart, vccPart string) string {
 	return memoryPart + Separator + vccPart
 }
 
-// SplitSummary splits a stored combined summary into its notebook and VCC halves.
+// SplitSummary splits a stored combined summary into its notebook and VCC
+// halves. VCC summaries contain their own "---" separators, so only a summary
+// starting with the notebook preamble is treated as combined.
 func SplitSummary(summary string) (memoryPart, vccPart string, ok bool) {
+	if !strings.HasPrefix(summary, "## Session Notebook\n") {
+		return "", summary, false
+	}
 	idx := strings.Index(summary, Separator)
 	if idx < 0 {
-		return "", summary, false
+		return summary, "", true
 	}
 	return summary[:idx], summary[idx+len(Separator):], true
 }
