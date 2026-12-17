@@ -25,6 +25,40 @@ func TestVCCRecallRegistration_LegacyExcluded(t *testing.T) {
 	}
 }
 
+func TestVCCRecallRegistration_SeahorseExcluded(t *testing.T) {
+	cfg := newTestConfigForVCCRecall(t, "seahorse", false, false)
+	inst := NewAgentInstance(nil, &cfg.Agents.Defaults, cfg, nil)
+	if _, ok := inst.Tools.Get("vcc_recall"); ok {
+		t.Fatal("vcc_recall must not be registered when context_manager=seahorse")
+	}
+}
+
+func TestVCCRecallRegistration_NotebookCoreWhenLazyOff(t *testing.T) {
+	cfg := newTestConfigForVCCRecall(t, "notebook", false, false)
+	inst := NewAgentInstance(nil, &cfg.Agents.Defaults, cfg, nil)
+	if _, ok := inst.Tools.Get("vcc_recall"); !ok {
+		t.Fatal("vcc_recall must be registered as core tool for context_manager=notebook when lazy_loading=false")
+	}
+}
+
+func TestVCCRecallRegistration_NotebookHiddenInManifestWhenLazyOn(t *testing.T) {
+	cfg := newTestConfigForVCCRecall(t, "notebook", true, false)
+	inst := NewAgentInstance(nil, &cfg.Agents.Defaults, cfg, nil)
+	if _, ok := inst.Tools.Get("vcc_recall"); ok {
+		t.Fatal("vcc_recall should be hidden when lazy_loading=true")
+	}
+	found := false
+	for _, doc := range inst.Tools.SnapshotManifest() {
+		if doc.Name == "vcc_recall" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("vcc_recall must appear in SnapshotManifest for notebook when hidden")
+	}
+}
+
 func TestVCCRecallRegistration_VCCCoreWhenLazyOff(t *testing.T) {
 	cfg := newTestConfigForVCCRecall(t, "vcc", false, false)
 	inst := NewAgentInstance(nil, &cfg.Agents.Defaults, cfg, nil)

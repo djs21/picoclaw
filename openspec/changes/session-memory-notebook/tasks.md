@@ -64,12 +64,12 @@ decisions are in `design.md` D1..D11.
 
 ## 4. Observation-id recall (`picoclaw-2m4.4`)
 
-- [ ] 4.1 Read `pkg/tools/vcc_recall.go`, `pkg/tools/AGENTS.md`, `pkg/vcc/recall.go`/`recall_render.go`, `pkg/agent/instance.go` registration block, and `pkg/tools/vcc_recall_test.go`.
-- [ ] 4.2 Create `pkg/sessionnotes/recall.go`: validate 12 lowercase hex ids, resolve the observation from the session sidecar projection, load exact source entries from the session JSONL through `vcc.LoadEntries`, and render the observation line plus `[#N]` source lines in order, reporting missing/unparsable source indices as unavailable; return explicit messages for invalid format vs unknown id.
-- [ ] 4.3 Extend `pkg/tools/vcc_recall.go`: add the `id` string parameter to `Parameters()`/`Description()`; when `id` is non-empty, run observation-id recall against the current `tools.ToolSessionKey(ctx)` session (ignoring transcript selectors), return `ErrorResult` for invalid format, plain text for unknown id, and apply the existing 50 KB output cap; keep all existing transcript modes unchanged.
-- [ ] 4.4 Update `pkg/agent/instance.go` so `vcc_recall` registers when `cfg.Agents.Defaults.ContextManager` is `"vcc"` or `"notebook"` (still honouring the `registerTool` lazy-loading closure).
-- [ ] 4.5 Tests: `pkg/sessionnotes/recall_test.go` for lookup/render/missing source; `pkg/tools/vcc_recall_test.go` for valid id resolving exact `#N` sources, invalid format error, unknown id text, missing transcript/sidecar behavior, no cross-session selection, and output cap; `pkg/agent` test that `"notebook"` registers `vcc_recall` (core and lazy-hidden variants) while `"legacy"`/`"seahorse"` do not.
-- [ ] 4.6 Verify: `go test -tags goolm,stdjson ./pkg/sessionnotes/... ./pkg/tools/... ./pkg/agent/...`; report the command and output.
+- [x] 4.1 Read `pkg/tools/vcc_recall.go`, `pkg/tools/AGENTS.md`, `pkg/vcc/recall.go`/`recall_render.go`, `pkg/agent/instance.go` registration block, and `pkg/tools/vcc_recall_test.go`.
+- [x] 4.2 Create `pkg/sessionnotes/recall.go`: validate 12 lowercase hex ids, resolve the observation from the session sidecar projection, load exact source entries from the session JSONL through `vcc.LoadEntries`, and render the observation line plus `[#N]` source lines in order, reporting missing/unparsable source indices as unavailable; return explicit messages for invalid format vs unknown id.
+- [x] 4.3 Extend `pkg/tools/vcc_recall.go`: add the `id` string parameter to `Parameters()`/`Description()`; when `id` is non-empty, run observation-id recall against the current `tools.ToolSessionKey(ctx)` session (ignoring transcript selectors), return `ErrorResult` for invalid format, plain text for unknown id, and apply the existing 50 KB output cap; keep all existing transcript modes unchanged.
+- [x] 4.4 Update `pkg/agent/instance.go` so `vcc_recall` registers when `cfg.Agents.Defaults.ContextManager` is `"vcc"` or `"notebook"` (still honouring the `registerTool` lazy-loading closure).
+- [x] 4.5 Tests: `pkg/sessionnotes/recall_test.go` for lookup/render/missing source; `pkg/tools/vcc_recall_test.go` for valid id resolving exact `#N` sources, invalid format error, unknown id text, missing transcript/sidecar behavior, no cross-session selection, and output cap; `pkg/agent` test that `"notebook"` registers `vcc_recall` (core and lazy-hidden variants) while `"legacy"`/`"seahorse"` do not.
+- [x] 4.6 Verify: `go test -tags goolm,stdjson ./pkg/sessionnotes/... ./pkg/tools/... ./pkg/agent/...`; report the command and output.
 - Suggested commit: `feat(recall): resolve notebook observation ids to source entries`
 
 ## 5. Docs and DOX (`picoclaw-2m4.5`)

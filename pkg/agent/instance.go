@@ -180,7 +180,7 @@ func NewAgentInstance(
 	sessionsDir := filepath.Join(workspace, "sessions")
 	sessions := initSessionStore(sessionsDir)
 
-	if cfg.Agents.Defaults.ContextManager == "vcc" {
+	if contextManager := cfg.Agents.Defaults.ContextManager; contextManager == "vcc" || contextManager == "notebook" {
 		registerTool(tools.NewVCCRecallTool(sessionsDir))
 	}
 
