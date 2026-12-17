@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg/agentmemory"
 	"github.com/sipeed/picoclaw/pkg/fileutil"
 )
 
@@ -155,4 +156,36 @@ func (ms *MemoryStore) GetMemoryContext() string {
 	}
 
 	return sb.String()
+}
+
+// GetBoundedMemoryContext renders both workspace memory stores through the
+// bounded entry store with usage headers, overflow notes, and curation
+// guidance. Recent daily notes are not auto-injected. toolName is the write
+// tool's name; an empty string keeps any tool mention out of the section.
+func (ms *MemoryStore) GetBoundedMemoryContext(toolName string, maxChars, userMaxChars int) string {
+	if maxChars <= 0 {
+		maxChars = agentmemory.DefaultMaxChars
+	}
+	if userMaxChars <= 0 {
+		userMaxChars = agentmemory.DefaultUserMaxChars
+	}
+	store := agentmemory.NewStore(ms.workspace)
+	specs := []struct {
+		target agentmemory.Target
+		max    int
+	}{
+		{agentmemory.TargetMemory, maxChars},
+		{agentmemory.TargetUser, userMaxChars},
+	}
+	sections := make([]string, 0, len(specs)+1)
+	for _, spec := range specs {
+		doc, err := store.Load(spec.target, spec.max)
+		if err != nil {
+			// Prompt rendering must not fail because one store is unreadable.
+			continue
+		}
+		sections = append(sections, strings.TrimSpace(agentmemory.RenderSection(doc, toolName)))
+	}
+	sections = append(sections, strings.TrimSpace(agentmemory.RenderGuidance(toolName)))
+	return strings.Join(sections, "\n\n")
 }

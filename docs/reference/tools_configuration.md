@@ -233,6 +233,48 @@ Enabling this by default means any file the agent can read is a file it can send
 
 Paths are resolved from the agent workspace and must satisfy `tools.allow_read_paths` when `agents.defaults.restrict_to_workspace` is enabled. Files larger than `agents.defaults.max_media_size` (default 20 MB) are rejected. Vector SVG is sent as a document unless an explicit `media[].type` overrides it, because photo endpoints reject it. There is no environment variable for `media_enabled`; edit `config.json` directly.
 
+## Memory Tool
+
+The `memory` tool is the single controlled write door for bounded workspace memory. It is registered per agent instance only when `tools.memory.enabled` is `true` (default `true`); with `tools.lazy_loading.enabled`, it is registered as a deferred (hidden) tool unless it is listed in `tools.lazy_loading.core_tools`, and then appears in the system-prompt manifest and can be promoted with `load_tool`, `tool_search_tool_regex`, or `AutoPromote`.
+
+| Config | Type | Default | Description |
+|--------|------|---------|-------------|
+| `tools.memory.enabled` | bool | `true` | Registers the `memory` tool, renders bounded memory in the prompt, and guards `edit_file` on managed memory paths |
+| `memory.max_chars` | int | `2200` | Character budget (runes) for `memory/MEMORY.md` |
+| `memory.user_max_chars` | int | `1375` | Character budget (runes) for `USER.md` |
+
+The prompt guidance names the `memory` tool only while it is enabled; with `tools.memory.enabled: false` the legacy free-form memory rendering is used and no `memory`-tool guidance is rendered.
+
+### Parameters
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `target` | string | yes | `memory` (`memory/MEMORY.md`, budget `memory.max_chars`) or `user` (`USER.md`, budget `memory.user_max_chars`) |
+| `operations` | array | yes | Ordered batch of operations validated on the final state |
+
+Operation objects:
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `action` | string | yes | `add`, `patch`, `remove`, or `restore` |
+| `content` | string | for `add`; optional for `patch` | Entry text to add, or replacement text for the matched span in `patch` |
+| `old_text` | string | for `patch` and `remove` | Substring identifying an entry/span; `patch` and `remove` require exactly one match |
+
+`restore` must be the only operation in its batch. It swaps the target with its previous-version backup, so a second `restore` undoes the first.
+
+### Error contract
+
+Errors set `IsError` and return an actionable message to the model:
+
+- validation errors name the offending argument, operation index, or action;
+- `duplicate` rejects an `add` whose trimmed content already exists;
+- `over_budget` reports used/max characters, the exact characters to free, and the current entries, so the model can consolidate and retry in one batch;
+- `screened` rejects invisible/control runes and content matching the instruction-override or credential-exfiltration denylist, naming the matched reason;
+- `restore_missing` reports that no backup exists for the target;
+- matching failures list the current entries or matching candidates.
+
+A failed or rejected batch writes no file and touches neither the backups under `memory/.backups/` nor the audit log `memory/memory_audit.jsonl`. Successful batches back up the previous target content before writing and append one audit record. On success the tool returns a short usage summary with the updated entries.
+
 ## Lazy Tool Loading
 
 Lazy loading keeps the LLM context small when many tools are registered. Only **core tools** are exposed up front. Every other tool is registered as hidden (deferred) and must be discovered on demand.

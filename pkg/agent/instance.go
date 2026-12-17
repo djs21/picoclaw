@@ -150,8 +150,19 @@ func NewAgentInstance(
 	// edit_file is the single filesystem write surface: it creates files
 	// (create_if_missing / empty old_text), appends/replaces content, and edits
 	// existing text in place.
+	memoryEnabled := cfg.Tools.IsToolEnabled("memory")
 	if cfg.Tools.IsToolEnabled("edit_file") {
-		registerTool(tools.NewEditFileTool(workspace, restrict, allowWritePaths))
+		editTool := tools.NewEditFileTool(workspace, restrict, allowWritePaths)
+		if cfg.Tools.IsToolEnabled("memory") {
+			editTool.WithProtectedPaths(
+				filepath.Join(workspace, "memory", "MEMORY.md"),
+				filepath.Join(workspace, "USER.md"),
+			)
+		}
+		registerTool(editTool)
+	}
+	if memoryEnabled {
+		registerTool(tools.NewMemoryTool(workspace, cfg.Memory.MaxChars, cfg.Memory.UserMaxChars))
 	}
 	if cfg.Tools.IsToolEnabled("list_dir") {
 		registerTool(tools.NewListDirTool(workspace, readRestrict, allowReadPaths))
@@ -175,6 +186,14 @@ func NewAgentInstance(
 
 	contextBuilder := NewContextBuilder(workspace).
 		WithSplitOnMarker(cfg.Agents.Defaults.SplitOnMarker)
+	if memoryEnabled {
+		contextBuilder = contextBuilder.WithMemoryConfig(MemoryPromptConfig{
+			Enabled:      true,
+			ToolEnabled:  true,
+			MaxChars:     cfg.Memory.MaxChars,
+			UserMaxChars: cfg.Memory.UserMaxChars,
+		})
+	}
 
 	if lazyCfg.Enabled {
 		contextBuilder = contextBuilder.WithLazyToolManifest(func() []tools.ToolManifestDoc {

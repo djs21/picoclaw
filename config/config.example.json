@@ -30,6 +30,10 @@
     "cold_path_trigger": "after_turn",
     "cold_path_times": []
   },
+  "memory": {
+    "max_chars": 2200,
+    "user_max_chars": 1375
+  },
   "model_list": [
     {
       "model_name": "gpt-5.4",
@@ -405,6 +409,9 @@
       "interval_minutes": 5
     },
     "edit_file": {
+      "enabled": true
+    },
+    "memory": {
       "enabled": true
     },
     "list_dir": {

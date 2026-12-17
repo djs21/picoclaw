@@ -13,6 +13,13 @@ tool-removal procedure (reference commit `d3ba5737`, i2c/spi/serial prune).
 - Builtin tool set defined in `pkg/agent/agent_init.go` (`registerSharedTools`)
   and per-tool packages under `pkg/tools/`. The dashboard catalog in
   `web/backend/api/tools.go` must list the same tools.
+- Workspace memory is bounded in `pkg/agentmemory`: `memory/MEMORY.md` and
+  `USER.md` are `§`-delimited entry lists (defaults 2200 / 1375 runes) written
+  only through the `memory` tool (`pkg/tools/memory.go`); legacy free-form files
+  load as one entry without rewrite; each committed write backs up to
+  `memory/.backups/` and appends `memory/memory_audit.jsonl`; screening and the
+  `edit_file` path guard are guardrails, not security boundaries (`exec` is a
+  documented escape hatch).
 - Single Go module (`go.mod` at repo root). Plain `go build ./...` fails without
   `-tags goolm,stdjson`.
 - Removing a tool is cross-cutting: tool package, registration, config fields
@@ -31,3 +38,4 @@ tool-removal procedure (reference commit `d3ba5737`, i2c/spi/serial prune).
 - `pkg/tools/AGENTS.md` — builtin tool packages and tool registry.
 - `pkg/channels/AGENTS.md` — chat channel implementations.
 - `pkg/providers/AGENTS.md` — LLM provider implementations.
+- `pkg/agentmemory/AGENTS.md` — bounded workspace memory stores, validation, backup, audit.

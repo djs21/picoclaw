@@ -25,6 +25,7 @@ func TestHandleListTools(t *testing.T) {
 	cfg.Tools.Skills.Enabled = true
 	cfg.Tools.Spawn.Enabled = true
 	cfg.Tools.Subagent.Enabled = false
+	cfg.Tools.Memory.Enabled = true
 	err = config.SaveConfig(configPath, cfg)
 	if err != nil {
 		t.Fatalf("SaveConfig() error = %v", err)
@@ -64,6 +65,9 @@ func TestHandleListTools(t *testing.T) {
 	}
 	if gotTools["skills"].Status != "enabled" {
 		t.Fatalf("skills status = %q, want enabled", gotTools["skills"].Status)
+	}
+	if gotTools["memory"].Status != "enabled" || gotTools["memory"].ConfigKey != "memory" {
+		t.Fatalf("memory = %#v, want enabled with config_key memory", gotTools["memory"])
 	}
 	for _, removed := range []string{
 		"send_file",
@@ -136,6 +140,25 @@ func TestHandleUpdateToolState(t *testing.T) {
 	}
 	if !updated.Tools.Cron.Enabled {
 		t.Fatalf("cron should be enabled: %#v", updated.Tools.Cron)
+	}
+
+	rec4 := httptest.NewRecorder()
+	req4 := httptest.NewRequest(
+		http.MethodPut,
+		"/api/tools/memory/state",
+		bytes.NewBufferString(`{"enabled":false}`),
+	)
+	req4.Header.Set("Content-Type", "application/json")
+	mux.ServeHTTP(rec4, req4)
+	if rec4.Code != http.StatusOK {
+		t.Fatalf("memory status = %d, want %d, body=%s", rec4.Code, http.StatusOK, rec4.Body.String())
+	}
+	updated, err = config.LoadConfig(configPath)
+	if err != nil {
+		t.Fatalf("LoadConfig(updated memory) error = %v", err)
+	}
+	if updated.Tools.Memory.Enabled {
+		t.Fatal("memory should be disabled after PUT /api/tools/memory/state")
 	}
 }
 
