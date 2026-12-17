@@ -79,11 +79,11 @@ commit subject and never commit, close, or push.
 
 ## 6. Generic file-write guard (`picoclaw-y61.6`)
 
-- [ ] 6.1 Read `pkg/tools/fs/edit.go` (`NewEditFileTool`, all modes: create/overwrite/append/patch) and its tests.
-- [ ] 6.2 Add an optional protected-path set (absolute, workspace-owned) to `EditFileTool`; any write/create/append/patch matching a protected path returns an error directing the model to the `memory` tool and changes no file; reads are unaffected.
-- [ ] 6.3 Wire protected paths in `pkg/agent/instance.go` only when `tools.memory.enabled` is true: `<workspace>/memory/MEMORY.md` and `<workspace>/USER.md`.
-- [ ] 6.4 Tests: every edit mode refused on both paths; sibling files under `memory/` still writable; guard lifted when tool disabled; `read_file` on the managed files succeeds.
-- [ ] 6.5 Verify: `go test -tags goolm,stdjson ./pkg/tools/... ./pkg/agent/...`.
+- [x] 6.1 Read `pkg/tools/fs/edit.go` (`NewEditFileTool`, all modes: create/overwrite/append/patch) and its tests.
+- [x] 6.2 Add an optional protected-path set (absolute, workspace-owned) to `EditFileTool`; any write/create/append/patch matching a protected path returns an error directing the model to the `memory` tool and changes no file; reads are unaffected.
+- [x] 6.3 Wire protected paths in `pkg/agent/instance.go` only when `tools.memory.enabled` is true: `<workspace>/memory/MEMORY.md` and `<workspace>/USER.md`.
+- [x] 6.4 Tests: every edit mode refused on both paths; sibling files under `memory/` still writable; guard lifted when tool disabled; `read_file` on the managed files succeeds.
+- [x] 6.5 Verify: `go test -tags goolm,stdjson ./pkg/tools/... ./pkg/agent/...`.
 - Suggested commit: `feat(fs): guard edits to managed memory files`
 
 ## 7. Docs and DOX (`picoclaw-y61.7`)

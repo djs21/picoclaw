@@ -114,3 +114,65 @@ func TestNewAgentInstance_MemoryToolLazyLoadingHidden(t *testing.T) {
 		t.Fatal("lazy-loaded memory tool should be hidden, not visible in Get")
 	}
 }
+
+func TestNewAgentInstance_EditFileGuardFollowsMemoryEnabled(t *testing.T) {
+	ws := t.TempDir()
+	writeWorkspaceFile(t, ws, "memory/MEMORY.md", "original memory")
+	writeWorkspaceFile(t, ws, "USER.md", "original user")
+	writeWorkspaceFile(t, ws, "memory/notes.md", "sibling notes")
+
+	cfg := memoryTestConfig(ws)
+	cfg.Tools.EditFile.Enabled = true
+	cfg.Tools.ReadFile.Enabled = true
+	agent := NewAgentInstance(nil, &cfg.Agents.Defaults, cfg, &mockProvider{})
+
+	editTool, ok := agent.Tools.Get("edit_file")
+	if !ok {
+		t.Fatal("edit_file not registered")
+	}
+	for _, rel := range []string{"memory/MEMORY.md", "USER.md"} {
+		res := editTool.Execute(context.Background(), map[string]any{
+			"path":     rel,
+			"new_text": "hacked",
+		})
+		if !res.IsError || !strings.Contains(strings.ToLower(res.ForLLM), "memory") {
+			t.Fatalf("edit_file on %s = error:%v %q, want refusal naming memory tool", rel, res.IsError, res.ForLLM)
+		}
+	}
+	if data, _ := os.ReadFile(filepath.Join(ws, "memory", "MEMORY.md")); string(data) != "original memory" {
+		t.Fatalf("MEMORY.md changed while guarded: %q", string(data))
+	}
+	if res := editTool.Execute(context.Background(), map[string]any{
+		"path":     "memory/notes.md",
+		"old_text": "sibling",
+		"new_text": "updated",
+	}); res.IsError {
+		t.Fatalf("sibling edit refused: %s", res.ForLLM)
+	}
+	readTool, ok := agent.Tools.Get("read_file")
+	if !ok {
+		t.Fatal("read_file not registered")
+	}
+	if res := readTool.Execute(context.Background(), map[string]any{"path": "memory/MEMORY.md"}); res.IsError || !strings.Contains(res.ForLLM, "original memory") {
+		t.Fatalf("read_file on managed path failed: %v %q", res.IsError, res.ForLLM)
+	}
+
+	// Disabled memory lifts the guard.
+	cfgDisabled := memoryTestConfig(ws)
+	cfgDisabled.Tools.EditFile.Enabled = true
+	cfgDisabled.Tools.Memory.Enabled = false
+	agentDisabled := NewAgentInstance(nil, &cfgDisabled.Agents.Defaults, cfgDisabled, &mockProvider{})
+	editDisabled, ok := agentDisabled.Tools.Get("edit_file")
+	if !ok {
+		t.Fatal("edit_file not registered when memory disabled")
+	}
+	if res := editDisabled.Execute(context.Background(), map[string]any{
+		"path":     "USER.md",
+		"new_text": "edited while disabled",
+	}); res.IsError {
+		t.Fatalf("edit_file on USER.md refused while memory disabled: %s", res.ForLLM)
+	}
+	if data, _ := os.ReadFile(filepath.Join(ws, "USER.md")); string(data) != "edited while disabled" {
+		t.Fatalf("USER.md = %q", string(data))
+	}
+}

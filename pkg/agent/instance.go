@@ -150,10 +150,17 @@ func NewAgentInstance(
 	// edit_file is the single filesystem write surface: it creates files
 	// (create_if_missing / empty old_text), appends/replaces content, and edits
 	// existing text in place.
-	if cfg.Tools.IsToolEnabled("edit_file") {
-		registerTool(tools.NewEditFileTool(workspace, restrict, allowWritePaths))
-	}
 	memoryEnabled := cfg.Tools.IsToolEnabled("memory")
+	if cfg.Tools.IsToolEnabled("edit_file") {
+		editTool := tools.NewEditFileTool(workspace, restrict, allowWritePaths)
+		if cfg.Tools.IsToolEnabled("memory") {
+			editTool.WithProtectedPaths(
+				filepath.Join(workspace, "memory", "MEMORY.md"),
+				filepath.Join(workspace, "USER.md"),
+			)
+		}
+		registerTool(editTool)
+	}
 	if memoryEnabled {
 		registerTool(tools.NewMemoryTool(workspace, cfg.Memory.MaxChars, cfg.Memory.UserMaxChars))
 	}
