@@ -39,6 +39,7 @@ type Config struct {
 	Agents    AgentsConfig    `json:"agents"              yaml:"-"`
 	Session   SessionConfig   `json:"session,omitempty"   yaml:"-"`
 	Evolution EvolutionConfig `json:"evolution,omitempty" yaml:"-"`
+	Memory    MemoryConfig    `json:"memory,omitempty"    yaml:"-"`
 	Channels  ChannelsConfig  `json:"channel_list"        yaml:"channel_list"`
 	ModelList SecureModelList `json:"model_list"          yaml:"model_list"` // New model-centric provider configuration
 	Gateway   GatewayConfig   `json:"gateway"             yaml:"-"`
@@ -53,6 +54,13 @@ type Config struct {
 
 	// cache for sensitive values and compiled regex (computed once)
 	sensitiveCache *SensitiveDataCache
+}
+
+// MemoryConfig configures the bounded workspace memory stores
+// (memory/MEMORY.md and USER.md character budgets).
+type MemoryConfig struct {
+	MaxChars     int `json:"max_chars,omitempty"      env:"PICOCLAW_MEMORY_MAX_CHARS"`
+	UserMaxChars int `json:"user_max_chars,omitempty" env:"PICOCLAW_MEMORY_USER_MAX_CHARS"`
 }
 
 type EvolutionConfig struct {
@@ -1037,6 +1045,7 @@ type ToolsConfig struct {
 	MediaCleanup    MediaCleanupConfig `json:"media_cleanup"     yaml:"-"`
 	LazyLoading     LazyLoadingConfig  `json:"lazy_loading"      yaml:"lazy_loading,omitempty"`
 	EditFile        ToolConfig         `json:"edit_file"         yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_EDIT_FILE_"`
+	Memory          ToolConfig         `json:"memory"            yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_MEMORY_"`
 	ListDir         ToolConfig         `json:"list_dir"          yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_LIST_DIR_"`
 	LoadImage       ToolConfig         `json:"load_image"        yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_LOAD_IMAGE_"`
 	Message         MessageToolsConfig `json:"message"           yaml:"-"`
@@ -1779,6 +1788,8 @@ func (t *ToolsConfig) IsToolEnabled(name string) bool {
 		return t.MediaCleanup.Enabled
 	case "edit_file":
 		return t.EditFile.Enabled
+	case "memory":
+		return t.Memory.Enabled
 	case "list_dir":
 		return t.ListDir.Enabled
 	case "load_image":

@@ -153,6 +153,10 @@ func NewAgentInstance(
 	if cfg.Tools.IsToolEnabled("edit_file") {
 		registerTool(tools.NewEditFileTool(workspace, restrict, allowWritePaths))
 	}
+	memoryEnabled := cfg.Tools.IsToolEnabled("memory")
+	if memoryEnabled {
+		registerTool(tools.NewMemoryTool(workspace, cfg.Memory.MaxChars, cfg.Memory.UserMaxChars))
+	}
 	if cfg.Tools.IsToolEnabled("list_dir") {
 		registerTool(tools.NewListDirTool(workspace, readRestrict, allowReadPaths))
 	}
@@ -175,6 +179,14 @@ func NewAgentInstance(
 
 	contextBuilder := NewContextBuilder(workspace).
 		WithSplitOnMarker(cfg.Agents.Defaults.SplitOnMarker)
+	if memoryEnabled {
+		contextBuilder = contextBuilder.WithMemoryConfig(MemoryPromptConfig{
+			Enabled:      true,
+			ToolEnabled:  true,
+			MaxChars:     cfg.Memory.MaxChars,
+			UserMaxChars: cfg.Memory.UserMaxChars,
+		})
+	}
 
 	if lazyCfg.Enabled {
 		contextBuilder = contextBuilder.WithLazyToolManifest(func() []tools.ToolManifestDoc {

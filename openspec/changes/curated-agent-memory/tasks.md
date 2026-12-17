@@ -69,12 +69,12 @@ commit subject and never commit, close, or push.
 
 ## 5. Config, registration, dashboard catalog (`picoclaw-y61.5`)
 
-- [ ] 5.1 Add `MemoryConfig{MaxChars, UserMaxChars}` to `pkg/config/config.go` (`json:"memory,omitempty"`) and `ToolsConfig.Memory ToolConfig` (`json:"memory"`); set defaults in `pkg/config/defaults.go` (`MaxChars: 2200`, `UserMaxChars: 1375`, `Memory.Enabled: true`).
-- [ ] 5.2 Add explicit `case "memory": return t.Memory.Enabled` in `ToolsConfig.IsToolEnabled` (`pkg/config/config.go:1768-1802`); add the `memory` block and `tools.memory` entry to `config/config.example.json`.
-- [ ] 5.3 In `pkg/agent/instance.go` register `tools.NewMemoryTool(...)` through the existing `registerTool` closure when enabled (lazy-hidden when `tools.lazy_loading.enabled`), pass `MemoryConfig` limits to the `ContextBuilder`, and keep disabled path unchanged.
-- [ ] 5.4 Add the `memory` entry to `toolCatalog` in `web/backend/api/tools.go` with description/category/config key, keep catalog in sync with registered tools, and update `web/backend/api/tools_test.go`.
-- [ ] 5.5 Tests: default config values; `IsToolEnabled("memory")`; example config parses; instance registers the tool only when enabled; lazy-loading registers it hidden and lists it in the deferred manifest; dashboard list/state tests pass.
-- [ ] 5.6 Verify: `go test -tags goolm,stdjson ./pkg/config/... ./pkg/agent/...` and `go test -tags goolm,stdjson ./web/backend/api/...`.
+- [x] 5.1 Add `MemoryConfig{MaxChars, UserMaxChars}` to `pkg/config/config.go` (`json:"memory,omitempty"`) and `ToolsConfig.Memory ToolConfig` (`json:"memory"`); set defaults in `pkg/config/defaults.go` (`MaxChars: 2200`, `UserMaxChars: 1375`, `Memory.Enabled: true`).
+- [x] 5.2 Add explicit `case "memory": return t.Memory.Enabled` in `ToolsConfig.IsToolEnabled` (`pkg/config/config.go:1768-1802`); add the `memory` block and `tools.memory` entry to `config/config.example.json`.
+- [x] 5.3 In `pkg/agent/instance.go` register `tools.NewMemoryTool(...)` through the existing `registerTool` closure when enabled (lazy-hidden when `tools.lazy_loading.enabled`), pass `MemoryConfig` limits to the `ContextBuilder`, and keep disabled path unchanged.
+- [x] 5.4 Add the `memory` entry to `toolCatalog` in `web/backend/api/tools.go` with description/category/config key, keep catalog in sync with registered tools, and update `web/backend/api/tools_test.go`.
+- [x] 5.5 Tests: default config values; `IsToolEnabled("memory")`; example config parses; instance registers the tool only when enabled; lazy-loading registers it hidden and lists it in the deferred manifest; dashboard list/state tests pass.
+- [x] 5.6 Verify: `go test -tags goolm,stdjson ./pkg/config/... ./pkg/agent/...` and `go test -tags goolm,stdjson ./web/backend/api/...`.
 - Suggested commit: `feat(memory): wire config, tool registration and dashboard catalog`
 
 ## 6. Generic file-write guard (`picoclaw-y61.6`)

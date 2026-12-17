@@ -54,6 +54,10 @@ func DefaultConfig() *Config {
 			MinSuccessRatio: 0.7,
 			ColdPathTrigger: "after_turn",
 		},
+		Memory: MemoryConfig{
+			MaxChars:     2200,
+			UserMaxChars: 1375,
+		},
 		Channels: defaultChannels(),
 		Hooks: HooksConfig{
 			Enabled: true,
@@ -405,6 +409,9 @@ func DefaultConfig() *Config {
 				Enabled: false,
 			},
 			EditFile: ToolConfig{
+				Enabled: true,
+			},
+			Memory: ToolConfig{
 				Enabled: true,
 			},
 			ListDir: ToolConfig{

@@ -88,6 +88,13 @@ var toolCatalog = []toolCatalogEntry{
 		ConfigKey:   "edit_file",
 	},
 	{
+		Name: "memory",
+		Description: "Curate bounded workspace memory notes (memory/MEMORY.md) and the user profile " +
+			"(USER.md) with add, patch, remove, and restore operations.",
+		Category:  "filesystem",
+		ConfigKey: "memory",
+	},
+	{
 		Name:        "exec",
 		Description: "Run shell commands inside the configured workspace sandbox.",
 		Category:    "filesystem",
@@ -230,6 +237,8 @@ func applyToolState(cfg *config.Config, toolName string, enabled bool) error {
 		cfg.Tools.ListDir.Enabled = enabled
 	case "edit_file":
 		cfg.Tools.EditFile.Enabled = enabled
+	case "memory":
+		cfg.Tools.Memory.Enabled = enabled
 	case "exec":
 		cfg.Tools.Exec.Enabled = enabled
 	case "cron":
