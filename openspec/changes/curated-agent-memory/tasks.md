@@ -47,12 +47,12 @@ commit subject and never commit, close, or push.
 
 ## 3. `memory` builtin tool (`picoclaw-y61.3`)
 
-- [ ] 3.1 Read `pkg/tools/AGENTS.md` and one existing builtin tool (`pkg/tools/vcc_recall.go`) for the `Tool` interface, result shape, and context helpers.
-- [ ] 3.2 Create `pkg/tools/memory.go`: tool name `memory`, static schema with `target` (`memory` | `user`) and `operations` (`add{content}`, `patch{old_text,content}`, `remove{old_text}`, `restore{}`); resolve the workspace from construction (per-agent instance), never from hidden globals.
-- [ ] 3.3 Map store errors to actionable tool errors (validation, duplicate, over-budget with chars to free + current entries, screening, restore-without-backup); on success return the updated usage and entries summary.
-- [ ] 3.4 Tests (`pkg/tools/memory_test.go`): argument validation errors, each operation success path, error payload includes chars to free and entries, failed batch modifies no file, restore path.
-- [ ] 3.5 Confirm `pkg/tools` does not import `pkg/agent`, files stay under 400 LOC, and no config gating lives inside the tool (registration owns enablement).
-- [ ] 3.6 Verify: `go test -tags goolm,stdjson ./pkg/tools/...`.
+- [x] 3.1 Read `pkg/tools/AGENTS.md` and one existing builtin tool (`pkg/tools/vcc_recall.go`) for the `Tool` interface, result shape, and context helpers.
+- [x] 3.2 Create `pkg/tools/memory.go`: tool name `memory`, static schema with `target` (`memory` | `user`) and `operations` (`add{content}`, `patch{old_text,content}`, `remove{old_text}`, `restore{}`); resolve the workspace from construction (per-agent instance), never from hidden globals.
+- [x] 3.3 Map store errors to actionable tool errors (validation, duplicate, over-budget with chars to free + current entries, screening, restore-without-backup); on success return the updated usage and entries summary.
+- [x] 3.4 Tests (`pkg/tools/memory_test.go`): argument validation errors, each operation success path, error payload includes chars to free and entries, failed batch modifies no file, restore path.
+- [x] 3.5 Confirm `pkg/tools` does not import `pkg/agent`, files stay under 400 LOC, and no config gating lives inside the tool (registration owns enablement).
+- [x] 3.6 Verify: `go test -tags goolm,stdjson ./pkg/tools/...`.
 - Suggested commit: `feat(tools): add memory write tool`
 
 ## 4. Prompt rendering, guidance, daily-notes exclusion (`picoclaw-y61.4`)
