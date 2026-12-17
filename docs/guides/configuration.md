@@ -56,7 +56,7 @@ PicoClaw stores data in your configured workspace (default: `~/.picoclaw/workspa
 ```
 ~/.picoclaw/workspace/
 ├── sessions/          # Conversation sessions and history
-├── memory/           # Long-term memory (MEMORY.md)
+├── memory/           # Bounded long-term memory (MEMORY.md), .backups/, memory_audit.jsonl
 ├── state/            # Persistent state (last channel, etc.)
 ├── cron/             # Scheduled jobs database
 ├── skills/           # Custom skills
@@ -68,6 +68,45 @@ PicoClaw stores data in your configured workspace (default: `~/.picoclaw/workspa
 ```
 
 > **Note:** Changes to `AGENT.md`, `SOUL.md`, `USER.md` and `memory/MEMORY.md` are automatically detected at runtime via file modification time (mtime) tracking. You do **not** need to restart the gateway after editing these files — the agent picks up the new content on the next request.
+
+### Curated Workspace Memory
+
+Workspace long-term memory is stored as bounded entry lists instead of unbounded free-form Markdown:
+
+| Store | Path | Config key | Default budget |
+|-------|------|------------|----------------|
+| Agent notes | `memory/MEMORY.md` | `memory.max_chars` | `2200` characters |
+| User profile | `USER.md` | `memory.user_max_chars` | `1375` characters |
+
+Entries are separated by a line containing only `§` (the canonical form is entries joined by `\n§\n`). Usage is counted in runes over the serialized entries, excluding the rich prompt heading. Existing free-form files that contain no `§` line load as a single legacy entry and are never rewritten merely by being loaded. Both stores are re-read from disk on every prompt build, so manual edits are honored on the next request via mtime tracking.
+
+Writes go through the built-in `memory` tool (enabled by default with `tools.memory.enabled: true`). It accepts one `target` (`memory` or `user`) and one `operations` batch of `add`, `patch`, `remove`, or `restore`:
+
+- `patch` and `remove` match `old_text` against entry contents and require exactly one match; `patch` replaces only that span inside the entry.
+- A batch is validated on its final state: duplicate entries are rejected, and an over-budget result reports the exact characters to free plus the current entries so the model can consolidate and retry in one batch (nothing is written on failure).
+- Content screening rejects invisible/control runes and entries matching a documented instruction-override or credential-exfiltration denylist. Screening and the path guard below are guardrails, not security boundaries.
+- Before each committed write the previous target content is saved to `memory/.backups/MEMORY.md` or `memory/.backups/USER.md`, and one JSON line is appended to `memory/memory_audit.jsonl` (`timestamp`, `target`, `operations`, `chars_before`, `chars_after`, `backup`). Failed or rejected batches touch neither.
+- `restore` swaps the target with its previous-version backup (so restoring twice undoes the restore), errors with `restore_missing` when no backup exists, and is itself recorded in the audit log.
+
+While the feature is enabled, the system prompt renders both stores with a usage header such as `Long-term Memory (memory/MEMORY.md) [28% — 616/2200 chars]` and curation guidance to save durable preferences, environment facts, conventions, and corrections, skip trivia/raw data/ephemeral context, and consolidate before usage reaches 80%. `USER.md` is rendered from the bounded user store instead of the workspace bootstrap files, and recent `memory/YYYYMM/YYYYMMDD.md` daily notes are **no longer auto-injected** into the prompt (their paths stay listed and remain ordinary readable workspace files). An over-budget legacy file is clipped in the prompt to its budgeted runes with an overflow note naming the omitted character count, pointing at the `memory` tool for consolidation and `read_file` for the full file.
+
+While `tools.memory.enabled` is `true`, `edit_file` refuses to create, overwrite, append to, or patch `memory/MEMORY.md` and `USER.md` and directs the model to the `memory` tool. Reads (`read_file`, `list_dir`) still work on those files. The `exec` tool can still edit them directly; this is a documented escape hatch and the store re-reads files from disk on every load.
+
+To restore the legacy behavior (free-form `MEMORY.md` plus `USER.md` bootstrap and recent daily notes injected into the prompt, unrestricted `edit_file`, no `memory` tool, no bounded guidance), opt out:
+
+```json
+{
+  "memory": {
+    "max_chars": 2200,
+    "user_max_chars": 1375
+  },
+  "tools": {
+    "memory": {
+      "enabled": false
+    }
+  }
+}
+```
 
 ### Agent Self-Evolution
 

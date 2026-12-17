@@ -88,11 +88,11 @@ commit subject and never commit, close, or push.
 
 ## 7. Docs and DOX (`picoclaw-y61.7`)
 
-- [ ] 7.1 Update `docs/guides/configuration.md`: workspace tree, memory section (`max_chars`, `user_max_chars`), `tools.memory.enabled`, format and budgets, backup/audit paths, daily-notes behavior change, opt-out restoring legacy behavior, `exec` guard limitation.
-- [ ] 7.2 Update `docs/reference/tools_configuration.md`: `memory` tool schema, actions, error contract, lazy-loading behavior, and note that guidance names the tool only when enabled.
-- [ ] 7.3 Update `workspace/AGENT.md` and `workspace/memory/MEMORY.md`: save/skip guidance, use the `memory` tool, consolidate at ≥80%; keep seed content within budget.
-- [ ] 7.4 DOX pass: record the new contracts in `pkg/AGENTS.md` (new package), `pkg/tools/AGENTS.md` (memory tool is catalog-listed; managed paths are protected while enabled), and `pkg/agent/AGENTS.md` (bounded memory prompt + disabled-path parity); refresh any Child DOX Index entries.
-- [ ] 7.5 Verify: `bash scripts/lint-docs.sh`; grep that every new config field/tool name appears consistently in `config/config.example.json`, `web/backend/api/tools.go`, and docs.
+- [x] 7.1 Update `docs/guides/configuration.md`: workspace tree, memory section (`max_chars`, `user_max_chars`), `tools.memory.enabled`, format and budgets, backup/audit paths, daily-notes behavior change, opt-out restoring legacy behavior, `exec` guard limitation.
+- [x] 7.2 Update `docs/reference/tools_configuration.md`: `memory` tool schema, actions, error contract, lazy-loading behavior, and note that guidance names the tool only when enabled.
+- [x] 7.3 Update `workspace/AGENT.md` and `workspace/memory/MEMORY.md`: save/skip guidance, use the `memory` tool, consolidate at ≥80%; keep seed content within budget.
+- [x] 7.4 DOX pass: record the new contracts in `pkg/AGENTS.md` (new package), `pkg/tools/AGENTS.md` (memory tool is catalog-listed; managed paths are protected while enabled), and `pkg/agent/AGENTS.md` (bounded memory prompt + disabled-path parity); refresh any Child DOX Index entries.
+- [x] 7.5 Verify: `bash scripts/lint-docs.sh`; grep that every new config field/tool name appears consistently in `config/config.example.json`, `web/backend/api/tools.go`, and docs.
 - Suggested commit: `docs(memory): document curated workspace memory`
 
 ## 8. Verification and acceptance (`picoclaw-y61.8`)

@@ -36,6 +36,12 @@ Parent: `pkg/AGENTS.md`.
 - `vcc_recall` is registered conditionally in `pkg/agent/instance.go` only
   when `context_manager=vcc`, so it is excluded from the dashboard catalog in
   `web/backend/api/tools.go` and `IsToolEnabled`.
+- `memory` (`pkg/tools/memory.go`) is registered per instance in
+  `pkg/agent/instance.go` only when `tools.memory.enabled` and is catalog-listed
+  (`web/backend/api/tools.go`, config key `memory`). While enabled, `edit_file`
+  receives `WithProtectedPaths` for `<workspace>/memory/MEMORY.md` and
+  `<workspace>/USER.md` and refuses every write mode on them; reads stay
+  allowed and `exec` remains the documented escape hatch.
 
 ## Work Guidance
 
