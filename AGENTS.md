@@ -53,6 +53,28 @@ This repository uses sbeads for lightweight, dependency-aware local issue tracki
   tests, `workspace/skills/` docs, `docs/`, and any i18n reason codes. Follow
   commit `d3ba5737` (i2c/spi/serial prune) as the reference shape.
 
+## Fork-Specific Surface
+
+This repository is a downstream fork of Sipeed PicoClaw with its own release
+versioning and fork-specific features that upstream documentation does not
+describe.
+
+- **Versioning**: the binary version comes from `git describe --tags --always --dirty`
+  via Makefile ldflags (`pkg/config.Version`); never hardcode a version in Go.
+  Cut a release with an annotated tag `vX.Y.Z` (`git tag -a vX.Y.Z -m "Release vX.Y.Z"`)
+  on the target commit before `make build`/`make install`. Published tags are immutable;
+  cut a new tag for follow-up releases.
+- **Fork features** that must stay documented in `README.md`, `docs/`, and the
+  owning package AGENTS files:
+  - curated bounded workspace memory: `pkg/agentmemory`, `pkg/tools/memory.go`,
+    `memory.max_chars` / `memory.user_max_chars`, `tools.memory.enabled`, and the
+    `edit_file` managed-path guard;
+  - opt-in `"notebook"` context manager: `pkg/sessionnotes`,
+    `pkg/agent/context_notebook.go`, `pkg/agent/notebook_observer.go`, sidecar
+    `<session base>.notebook.jsonl`, and `vcc_recall` observation-id lookup.
+- Upstream website and docs links are upstream references only; local `docs/` and
+  package AGENTS files are authoritative for fork behavior.
+
 ## Workflow Conventions
 
 - One sbeads task equals one atomic commit. Claim before editing, close after

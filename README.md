@@ -28,6 +28,14 @@
 
 **Runs on $10 hardware with <10MB RAM** — that's 99% less memory than OpenClaw and 98% cheaper than a Mac mini!
 
+> [!NOTE]
+> **Downstream fork:** This repository is a heavily customized downstream fork of
+> [Sipeed PicoClaw](https://github.com/sipeed/picoclaw). It keeps the upstream core and adds
+> fork-specific features such as curated workspace memory and the opt-in session notebook
+> context manager. Fork releases use their own version line, currently **v0.6.1**. Upstream
+> website, download, and documentation links below refer to upstream PicoClaw; use this
+> README and the local `docs/` tree for this fork's behavior.
+
 <table align="center">
 <tr align="center">
 <td align="center" valign="top">
@@ -53,6 +61,8 @@
 > * **NOTE:** PicoClaw has recently merged many PRs. Recent builds may use 10-20MB RAM. Resource optimization is planned after feature stabilization.
 
 ## 📢 News
+
+2026-12-17 🚀 **v0.6.1 Released!** Fork release with curated bounded workspace memory (`memory` tool with batch `add`/`patch`/`remove`/`restore`, screening, backups, and audit), the opt-in `context_manager: "notebook"` that combines deterministic VCC summaries with an append-only per-session observation notebook, observation-id lookup in `vcc_recall`, and synced OpenSpec/DOX documentation.
 
 2026-05-11 🛒 **LicheeRV-Claw on AliExpress!** You can now purchase LicheeRV-Claw from [AliExpress](https://www.aliexpress.com/item/1005006519668532.html), making it easier to try PicoClaw on compact RISC-V hardware.
 
@@ -117,6 +127,10 @@
 
 🧩 **Lazy tool loading**: Keep only core tools in context and discover the rest on demand via `load_tool` / `tool_search_tool_regex`. Enable with `tools.lazy_loading.enabled: true` and tune `core_tools` (default: `read_file`, `edit_file`, `exec`). See [Tools Configuration](docs/reference/tools_configuration.md#lazy-tool-loading).
 
+🧠 **Curated workspace memory**: Long-term notes in `memory/MEMORY.md` and `USER.md` are bounded (`§`-delimited entries, defaults 2200/1375 runes) and edited through the built-in `memory` tool with batch `add`/`patch`/`remove`/`restore`, duplicate/budget/screening checks, backups, and an audit log. While enabled, `edit_file` is guarded on the managed memory paths. See [Curated Workspace Memory](docs/guides/configuration.md#curated-workspace-memory).
+
+📓 **Session notebook context**: Opt-in `agents.defaults.context_manager: "notebook"` composes deterministic VCC compaction with an append-only per-session observation ledger (deterministic 12-hex ids, source `#N` refs, coverage catch-up, and graceful observer failure), leaving `legacy`, `vcc`, and `seahorse` unchanged. `vcc_recall` resolves notebook observation ids to their exact source entries. See [Session Notebook](docs/guides/configuration.md#session-notebook-context_manager-notebook).
+
 _*Recent builds may use 10-20MB due to rapid PR merges. Resource optimization is planned. Boot speed comparison based on 0.8GHz single-core benchmarks (see table below)._
 
 <div align="center">
@@ -174,6 +188,11 @@ PicoClaw can be deployed on virtually any Linux device!
 
 ## 📦 Install
 
+> [!NOTE]
+> The precompiled downloads, APK links, and `picoclaw.io` documentation below point to
+> upstream PicoClaw and do not include this fork's curated memory or session notebook
+> changes. Build from source to run this fork.
+
 ### Download from picoclaw.io (Recommended)
 
 Visit **[picoclaw.io](https://picoclaw.io)** — the official website auto-detects your platform and provides one-click download. No need to manually pick an architecture.
@@ -200,7 +219,7 @@ implementation, so a plain `go build ./...` stops at `olm/olm.h: No such file or
 directory`.
 
 ```bash
-git clone https://github.com/sipeed/picoclaw.git
+git clone https://github.com/djs21/picoclaw.git
 
 cd picoclaw
 make deps
@@ -266,7 +285,7 @@ For detailed WebUI documentation, see [docs.picoclaw.io](https://docs.picoclaw.i
 
 ```bash
 # 1. Clone this repo
-git clone https://github.com/sipeed/picoclaw.git
+git clone https://github.com/djs21/picoclaw.git
 cd picoclaw
 
 # 2. First run — auto-generates docker/data/config.json then exits
@@ -532,6 +551,8 @@ PicoClaw ships a small built-in tool set; everything else arrives through MCP se
 | Family | Tools | Purpose |
 | --- | --- | --- |
 | Filesystem | `read_file`, `list_dir`, `edit_file` | Read, list, and patch workspace files |
+| Workspace memory | `memory` | Curate bounded `memory/MEMORY.md` and `USER.md` with validation, backup, audit, and restore (when `tools.memory.enabled`) |
+| Context recall | `vcc_recall` | Retrieve dropped transcript entries or resolve notebook observation ids to exact `#N` sources (when `context_manager` is `vcc` or `notebook`) |
 | Shell | `exec` | Run commands with deny-pattern and path guardrails |
 | Web | `web_search`, `web_fetch` | Search the web and fetch readable page content |
 | Scheduling | `cron` | Reminders, recurring jobs, command jobs |
@@ -668,7 +689,7 @@ For detailed guides beyond this README:
 |-------|-------------|
 | [Docker & Quick Start](docs/guides/docker.md) | Docker Compose setup, Launcher/Agent modes |
 | [Chat Apps](docs/guides/chat-apps.md) | All 18+ channel setup guides |
-| [Configuration](docs/guides/configuration.md) | Environment variables, workspace layout, security sandbox |
+| [Configuration](docs/guides/configuration.md) | Environment variables, workspace layout, curated memory, context managers, security sandbox |
 | [MCP Server CLI](docs/reference/mcp-cli.md) | Add, list, test, edit, and remove MCP server entries from the CLI |
 | [Scheduled Tasks and Cron Jobs](docs/reference/cron.md) | Cron schedule types, deliver modes, command gates, job storage |
 | [Providers & Models](docs/guides/providers.md) | 30+ LLM providers, model routing, model_list configuration |
@@ -677,7 +698,7 @@ For detailed guides beyond this README:
 | [Steering](docs/architecture/steering.md) | Inject messages into a running agent loop between tool calls |
 | [SubTurn](docs/architecture/subturn.md) | Subagent coordination, concurrency control, lifecycle |
 | [Troubleshooting](docs/operations/troubleshooting.md) | Common issues and solutions |
-| [Tools Configuration](docs/reference/tools_configuration.md) | Per-tool enable/disable, exec policies, MCP, Skills |
+| [Tools Configuration](docs/reference/tools_configuration.md) | Per-tool enable/disable, `memory` and `vcc_recall`, exec policies, MCP, Skills |
 | [Hardware Compatibility](docs/guides/hardware-compatibility.md) | Tested boards, minimum requirements |
 
 ## 🤝 Contribute & Roadmap
