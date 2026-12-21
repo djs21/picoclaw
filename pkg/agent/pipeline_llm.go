@@ -29,6 +29,14 @@ func (p *Pipeline) CallLLM(
 	al := p.al
 	maxMediaSize := p.Cfg.Agents.Defaults.GetMaxMediaSize()
 
+	// Check opt-in daily token budget before each LLM call.
+	if ts != nil && al != nil {
+		if notice := al.checkTokenBudget(ts.sessionKey, budgetSenderKey(ts.channel, ts.opts.Dispatch.SenderID())); notice != "" {
+			exec.finalContent = notice
+			return ControlBreak, nil
+		}
+	}
+
 	// PreLLM: resolve media refs (except on iteration 1 where user media is already resolved)
 	if iteration > 1 {
 		exec.messages = resolveMediaRefs(exec.messages, p.MediaStore, maxMediaSize, exec.currentTurnStart)
@@ -542,6 +550,13 @@ func (p *Pipeline) CallLLM(
 		ts.SetLastFinishReason(exec.response.FinishReason)
 		if exec.response.Usage != nil {
 			ts.SetLastUsage(exec.response.Usage)
+			total := exec.response.Usage.TotalTokens
+			if total == 0 {
+				total = exec.response.Usage.PromptTokens + exec.response.Usage.CompletionTokens
+			}
+			if al != nil {
+				al.recordTokenBudget(ts.sessionKey, budgetSenderKey(ts.channel, ts.opts.Dispatch.SenderID()), total)
+			}
 		}
 	}
 

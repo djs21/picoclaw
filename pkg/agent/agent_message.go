@@ -152,6 +152,12 @@ func (al *AgentLoop) processMessage(ctx context.Context, msg bus.InboundMessage)
 	scopeKey := resolveScopeKey(allocation.SessionKey, msg.SessionKey)
 	sessionKey := scopeKey
 
+	// Check opt-in daily token budget before starting a turn.
+	senderKey := budgetSenderKey(msg.Channel, msg.SenderID)
+	if notice := al.checkTokenBudget(sessionKey, senderKey); notice != "" {
+		return notice, nil
+	}
+
 	// Reset message-tool state for this round so we don't skip publishing due to a previous round.
 	if tool, ok := agent.Tools.Get("message"); ok {
 		if resetter, ok := tool.(interface{ ResetSentInRound(sessionKey string) }); ok {

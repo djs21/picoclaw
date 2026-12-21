@@ -65,6 +65,11 @@ func WithMaxMessageLength(n int) BaseChannelOption {
 	return func(c *BaseChannel) { c.maxMessageLength = n }
 }
 
+// WithInboundRateLimit attaches an opt-in per-sender inbound rate limiter.
+func WithInboundRateLimit(cfg config.InboundRateLimitConfig) BaseChannelOption {
+	return func(c *BaseChannel) { c.rateLimiter = NewInboundRateLimiter(cfg) }
+}
+
 // WithGroupTrigger sets the group trigger configuration for a channel.
 func WithGroupTrigger(gt config.GroupTriggerConfig) BaseChannelOption {
 	return func(c *BaseChannel) { c.groupTrigger = gt }
@@ -94,6 +99,7 @@ type BaseChannel struct {
 	placeholderRecorder PlaceholderRecorder
 	owner               Channel // the concrete channel that embeds this BaseChannel
 	reasoningChannelID  string
+	rateLimiter         *InboundRateLimiter
 }
 
 func NewBaseChannel(
@@ -291,6 +297,15 @@ func (c *BaseChannel) HandleMessageWithContext(
 
 	if resolvedSenderID == "" {
 		resolvedSenderID = senderID
+	}
+
+	if c.rateLimiter != nil && !c.rateLimiter.Allow(resolvedSenderID, time.Now()) {
+		logger.WarnCF("channels", "Inbound message dropped by rate limit", map[string]any{
+			"channel":   c.name,
+			"sender_id": resolvedSenderID,
+			"chat_id":   deliveryChatID,
+		})
+		return nil
 	}
 
 	inboundCtx.Channel = c.name

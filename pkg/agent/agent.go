@@ -57,6 +57,8 @@ type AgentLoop struct {
 	evolution      *evolutionBridge
 	hookRuntime    hookRuntime
 	steering       *steeringQueue
+	tokenBudget    *TokenBudgetTracker
+	tokenBudgetMu  sync.Mutex
 	pendingSkills  sync.Map
 	pendingStops   sync.Map
 	mu             sync.RWMutex
