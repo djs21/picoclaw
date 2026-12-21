@@ -24,8 +24,11 @@ Parent: `pkg/AGENTS.md`.
   down instead.
 - Enabled is not visible. With `tools.lazy_loading.enabled`, non-core tools are
   registered through `RegisterHidden` and their schemas are dropped from the
-  provider payload while the names stay callable. A schema that is additionally
-  gated by config (e.g. `message.file_path` exists only when
+  provider payload while the names stay callable. `tool_describe`
+  (`pkg/tools/tool_describe.go`) is registered alongside `load_tool` and
+  `tool_search_tool_regex` to reload parameter schemas for up to 8 exact
+  deferred tool names after compaction or argument-validation errors. A schema
+  that is additionally gated by config (e.g. `message.file_path` exists only when
   `tools.message.media_enabled` is true) leaves the model unable to call the
   tool correctly, so document every such gate in `docs/`.
 - Tools that need per-turn runtime state must read it from `context.Context`
