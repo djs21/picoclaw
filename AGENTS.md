@@ -80,11 +80,6 @@ describe.
 - One sbeads task equals one atomic commit. Claim before editing, close after
   the suite passes, and keep history and docs in the same commit as the change
   they describe.
-- Commit and close belong to the orc/orchestrator only (`.orcflow/policy.yaml`:
-  `vcs.commit_by: orc`, `authority.close: orcflow`). A worker implements,
-  verifies, and reports a diff plus a suggested commit subject; it must not run
-  `git commit` or `sbeads close`. Push is also orc-only (`vcs.push_by: orc`,
-  `authority.allow_push: true`); workers never push.
 - Prefer test-first: write the failing test, make it pass, then refactor.
 - Verify with real commands before claiming done. Report the command and its
   result rather than assumptions; a grep that finds nothing is evidence, an
