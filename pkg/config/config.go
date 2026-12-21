@@ -1462,6 +1462,7 @@ func LoadConfig(path string) (*Config, error) {
 
 	cfg.Session.ApplyDmScope()
 	cfg.Session.DeriveDmScope()
+	cfg.RegisterRedactedSecrets()
 
 	return cfg, nil
 }
