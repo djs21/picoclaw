@@ -114,7 +114,7 @@ func (t *CronTool) Parameters() map[string]any {
 			},
 			"command_confirm": map[string]any{
 				"type":        "boolean",
-				"description": "Optional explicit confirmation flag for scheduling a shell command. Command execution must also be enabled via tools.cron.allow_command.",
+				"description": "Optional explicit confirmation flag for scheduling a shell command; it cannot override tools.cron.allow_command.",
 			},
 			"at_seconds": map[string]any{
 				"type":        "integer",
@@ -212,11 +212,10 @@ func (t *CronTool) addJob(ctx context.Context, args map[string]any) *ToolResult 
 		return ErrorResult("one of at_seconds, every_seconds, or cron_expr is required")
 	}
 
-	// GHSA-pv8c-p6jf-3fpp: command scheduling requires internal channel. When
-	// allow_command is disabled, explicit confirmation is required as an override.
-	// Non-command reminders remain open to all channels.
+	// GHSA-pv8c-p6jf-3fpp: command scheduling requires an internal or allowlisted
+	// remote channel, and tools.cron.allow_command is authoritative (model-provided
+	// command_confirm cannot override it). Non-command reminders remain open.
 	command, _ := args["command"].(string)
-	commandConfirm, _ := args["command_confirm"].(bool)
 	if command != "" {
 		if !t.execEnabled {
 			return ErrorResult("command execution is disabled")
@@ -226,8 +225,8 @@ func (t *CronTool) addJob(ctx context.Context, args map[string]any) *ToolResult 
 				"scheduling command execution is restricted to internal channels or configured remote channels",
 			)
 		}
-		if !t.allowCommand && !commandConfirm {
-			return ErrorResult("command_confirm=true is required when allow_command is disabled")
+		if !t.allowCommand {
+			return ErrorResult("scheduling command execution is disabled by tools.cron.allow_command")
 		}
 	}
 
@@ -507,9 +506,9 @@ func (t *CronTool) validateCommandMutation(ctx context.Context, args map[string]
 			"updating command execution is restricted to internal channels or configured remote channels",
 		)
 	}
-	commandConfirm, _ := args["command_confirm"].(bool)
-	if !t.allowCommand && !commandConfirm {
-		return ErrorResult("command_confirm=true is required when allow_command is disabled")
+	command, _ := args["command"].(string)
+	if command != "" && !t.allowCommand {
+		return ErrorResult("updating command execution is disabled by tools.cron.allow_command")
 	}
 	return nil
 }
@@ -608,6 +607,16 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) string {
 	if job.Payload.Command != "" {
 		if !t.execEnabled || t.execTool == nil {
 			output := "Error executing scheduled command: command execution is disabled"
+			pubCtx, pubCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer pubCancel()
+			t.msgBus.PublishOutbound(pubCtx, bus.OutboundMessage{
+				Context: bus.NewOutboundContext(channel, chatID, ""),
+				Content: output,
+			})
+			return "ok"
+		}
+		if !t.allowCommand {
+			output := "Error executing scheduled command: disabled by tools.cron.allow_command"
 			pubCtx, pubCancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer pubCancel()
 			t.msgBus.PublishOutbound(pubCtx, bus.OutboundMessage{

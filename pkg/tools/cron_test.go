@@ -241,10 +241,10 @@ func TestCronTool_CommandAllowedRemoteRequiresConfirmWhenAllowCommandDisabled(t 
 	})
 
 	if !result.IsError {
-		t.Fatal("expected allowlisted remote command scheduling to require confirm when allow_command is disabled")
+		t.Fatal("expected allowlisted remote command scheduling to be blocked when allow_command is disabled")
 	}
-	if !strings.Contains(result.ForLLM, "command_confirm=true") {
-		t.Errorf("expected command_confirm requirement message, got: %s", result.ForLLM)
+	if !strings.Contains(result.ForLLM, "tools.cron.allow_command") {
+		t.Errorf("expected tools.cron.allow_command message, got: %s", result.ForLLM)
 	}
 }
 
@@ -287,7 +287,7 @@ func TestCronTool_CommandDoesNotRequireConfirmByDefault(t *testing.T) {
 	}
 }
 
-func TestCronTool_CommandRequiresConfirmWhenAllowCommandDisabled(t *testing.T) {
+func TestCronTool_CommandBlockedWhenAllowCommandDisabled(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.Tools.Cron.AllowCommand = false
 
@@ -301,14 +301,14 @@ func TestCronTool_CommandRequiresConfirmWhenAllowCommandDisabled(t *testing.T) {
 	})
 
 	if !result.IsError {
-		t.Fatal("expected command scheduling to require confirm when allow_command is disabled")
+		t.Fatal("expected command scheduling to be blocked when allow_command is disabled")
 	}
-	if !strings.Contains(result.ForLLM, "command_confirm=true") {
-		t.Errorf("expected command_confirm requirement message, got: %s", result.ForLLM)
+	if !strings.Contains(result.ForLLM, "tools.cron.allow_command") {
+		t.Errorf("expected tools.cron.allow_command message, got: %s", result.ForLLM)
 	}
 }
 
-func TestCronTool_CommandAllowedWithConfirmWhenAllowCommandDisabled(t *testing.T) {
+func TestCronTool_CommandConfirmDoesNotBypassAllowCommandDisabled(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.Tools.Cron.AllowCommand = false
 
@@ -322,14 +322,11 @@ func TestCronTool_CommandAllowedWithConfirmWhenAllowCommandDisabled(t *testing.T
 		"at_seconds":      float64(60),
 	})
 
-	if result.IsError {
-		t.Fatalf(
-			"expected command scheduling with confirm to succeed when allow_command is disabled, got: %s",
-			result.ForLLM,
-		)
+	if !result.IsError {
+		t.Fatal("expected model-provided command_confirm=true not to bypass allow_command=false")
 	}
-	if !strings.Contains(result.ForLLM, "Cron job added") {
-		t.Errorf("expected 'Cron job added', got: %s", result.ForLLM)
+	if !strings.Contains(result.ForLLM, "tools.cron.allow_command") {
+		t.Errorf("expected tools.cron.allow_command message, got: %s", result.ForLLM)
 	}
 }
 
@@ -1035,7 +1032,7 @@ func TestCronTool_CommandUpdateSafetyGates(t *testing.T) {
 		}
 	})
 
-	t.Run("confirm required", func(t *testing.T) {
+	t.Run("allow_command disabled", func(t *testing.T) {
 		cfg := config.DefaultConfig()
 		cfg.Tools.Cron.AllowCommand = false
 		tool := newTestCronToolWithConfig(t, cfg)
@@ -1057,8 +1054,8 @@ func TestCronTool_CommandUpdateSafetyGates(t *testing.T) {
 			"command": "df -h",
 		})
 
-		if !result.IsError || !strings.Contains(result.ForLLM, "command_confirm=true") {
-			t.Fatalf("expected confirm error, got: %+v", result)
+		if !result.IsError || !strings.Contains(result.ForLLM, "tools.cron.allow_command") {
+			t.Fatalf("expected tools.cron.allow_command error, got: %+v", result)
 		}
 
 		result = tool.Execute(ctx, map[string]any{
@@ -1068,25 +1065,20 @@ func TestCronTool_CommandUpdateSafetyGates(t *testing.T) {
 			"command_confirm": true,
 		})
 
-		if result.IsError {
-			t.Fatalf("expected confirmed command update to succeed, got: %s", result.ForLLM)
-		}
-		updated, _ := tool.cronService.GetJob(job.ID)
-		if updated.Payload.Command != "df -h" {
-			t.Fatalf("command not updated: %+v", updated.Payload)
+		if !result.IsError || !strings.Contains(result.ForLLM, "tools.cron.allow_command") {
+			t.Fatalf("expected command_confirm=true not to bypass allow_command=false, got: %+v", result)
 		}
 
 		result = tool.Execute(ctx, map[string]any{
-			"action":          "update",
-			"job_id":          job.ID,
-			"command":         "",
-			"command_confirm": true,
+			"action":  "update",
+			"job_id":  job.ID,
+			"command": "",
 		})
 
 		if result.IsError {
-			t.Fatalf("expected empty command update to clear command, got: %s", result.ForLLM)
+			t.Fatalf("expected clearing an existing command to remain allowed, got: %s", result.ForLLM)
 		}
-		updated, _ = tool.cronService.GetJob(job.ID)
+		updated, _ := tool.cronService.GetJob(job.ID)
 		if updated.Payload.Command != "" {
 			t.Fatalf("command not cleared: %+v", updated.Payload)
 		}
@@ -1279,5 +1271,51 @@ func TestCronTool_ExecuteJobReturnsErrorWithoutPublish(t *testing.T) {
 
 	if executor.publishedResp != "" {
 		t.Fatalf("unexpected publish on error path: %q", executor.publishedResp)
+	}
+}
+
+func TestCronTool_ExecuteJobBlocksPersistedCommandWhenAllowCommandDisabled(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.Tools.Cron.AllowCommand = false
+
+	tool := newTestCronToolWithConfig(t, cfg)
+	job := &cron.CronJob{}
+	job.Payload.Channel = "cli"
+	job.Payload.To = "direct"
+	job.Payload.Command = "echo must-not-run"
+
+	tool.ExecuteJob(context.Background(), job)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	var msg bus.OutboundMessage
+	select {
+	case msg = <-tool.msgBus.OutboundChan():
+	case <-ctx.Done():
+		t.Fatal("timeout waiting for outbound message")
+	}
+	if !strings.Contains(msg.Content, "tools.cron.allow_command") {
+		t.Fatalf("expected tools.cron.allow_command refusal, got: %s", msg.Content)
+	}
+	if strings.Contains(msg.Content, "must-not-run") {
+		t.Fatalf("refusal unexpectedly included command output: %s", msg.Content)
+	}
+}
+
+func TestCronTool_CommandConfirmDescriptionDocumentsNoOverride(t *testing.T) {
+	tool := newTestCronTool(t)
+	params := tool.Parameters()
+	props, ok := params["properties"].(map[string]any)
+	if !ok {
+		t.Fatal("Parameters() missing properties map")
+	}
+	confirm, ok := props["command_confirm"].(map[string]any)
+	if !ok {
+		t.Fatal("Parameters() missing command_confirm property")
+	}
+	desc, _ := confirm["description"].(string)
+	if !strings.Contains(desc, "cannot override tools.cron.allow_command") {
+		t.Errorf("command_confirm description must state it cannot override allow_command, got: %q", desc)
 	}
 }

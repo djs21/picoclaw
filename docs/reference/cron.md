@@ -111,7 +111,7 @@ If `tools.exec.enabled` is `false`:
 
 `tools.cron.allow_command` defaults to `true`.
 
-This is not a hard disable switch. If you set `allow_command` to `false`, PicoClaw still allows a command job when the caller explicitly passes `command_confirm: true`.
+This is the authoritative policy switch for scheduled shell commands. When `allow_command` is `false`, adding or updating a non-empty command is rejected even if `command_confirm: true` is passed, and persisted command jobs are refused at execution time. Clearing an existing command with an empty string remains allowed.
 
 Command jobs also require either an internal channel or a remote channel allowed by `tools.cron.command_allowed_remotes`. Non-command reminders do not have that restriction.
 
