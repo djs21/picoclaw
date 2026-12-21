@@ -135,6 +135,7 @@ func NewAgentInstance(
 		toolsRegistry.SetAutoIntercept(lazyCfg.AutoIntercept, ttl)
 		// Register discovery/promotion tools as core
 		toolsRegistry.Register(tools.NewLoadTool(toolsRegistry, ttl))
+		toolsRegistry.Register(tools.NewToolDescribeTool(toolsRegistry))
 		toolsRegistry.Register(tools.NewRegexSearchTool(toolsRegistry, ttl, lazyCfg.MaxSearchResults))
 	}
 

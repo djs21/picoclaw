@@ -298,7 +298,7 @@ func (t *BM25SearchTool) getOrBuildEngine() *bm25CachedEngine {
 
 func isToolDiscoveryToolName(name string) bool {
 	switch strings.ToLower(strings.TrimSpace(name)) {
-	case BM25SearchToolName, RegexSearchToolName, LoadToolName:
+	case BM25SearchToolName, RegexSearchToolName, LoadToolName, ToolDescribeName:
 		return true
 	default:
 		return false

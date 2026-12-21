@@ -3,6 +3,8 @@ package tools
 import (
 	"fmt"
 	"math"
+	"sort"
+	"strings"
 )
 
 // validateToolArgs validates args against a JSON Schema-like map.
@@ -36,6 +38,15 @@ func validateToolArgs(schema map[string]any, args map[string]any) error {
 		propSchemaRaw, known := props[key]
 		if !known {
 			if !additional {
+				accepted := sortedSchemaKeys(props)
+				if len(accepted) > 0 {
+					return fmt.Errorf(
+						"unexpected property %q (accepted: %s; use %s to reload the full schema)",
+						key,
+						strings.Join(accepted, ", "),
+						ToolDescribeName,
+					)
+				}
 				return fmt.Errorf("unexpected property %q", key)
 			}
 			continue
@@ -50,6 +61,15 @@ func validateToolArgs(schema map[string]any, args map[string]any) error {
 	}
 
 	return nil
+}
+
+func sortedSchemaKeys(props map[string]any) []string {
+	keys := make([]string, 0, len(props))
+	for k := range props {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // checkRequired verifies that every field listed in schema["required"] is present in args.
