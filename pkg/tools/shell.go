@@ -802,6 +802,23 @@ func (t *ExecTool) executeRead(args map[string]any) *ToolResult {
 	}
 }
 
+func (t *ExecTool) guardSessionInput(input string) *ToolResult {
+	command := strings.TrimSpace(input)
+	if command == "" {
+		return nil
+	}
+	cwd := t.workingDir
+	if cwd == "" {
+		if wd, err := os.Getwd(); err == nil {
+			cwd = wd
+		}
+	}
+	if guardErr := t.guardCommand(command, cwd); guardErr != "" {
+		return ErrorResult(guardErr)
+	}
+	return nil
+}
+
 func (t *ExecTool) executeWrite(args map[string]any) *ToolResult {
 	sessionID, ok := args["sessionId"].(string)
 	if !ok {
@@ -823,6 +840,10 @@ func (t *ExecTool) executeWrite(args map[string]any) *ToolResult {
 
 	if session.IsDone() {
 		return ErrorResult(fmt.Sprintf("process already exited with code %d", session.GetExitCode()))
+	}
+
+	if guardResult := t.guardSessionInput(data); guardResult != nil {
+		return guardResult
 	}
 
 	if err = session.Write(data); err != nil {
@@ -1087,6 +1108,10 @@ func (t *ExecTool) executeSendKeys(args map[string]any) *ToolResult {
 
 	if session.IsDone() {
 		return ErrorResult(fmt.Sprintf("process already exited with code %d", session.GetExitCode()))
+	}
+
+	if guardResult := t.guardSessionInput(data); guardResult != nil {
+		return guardResult
 	}
 
 	if err = session.Write(data); err != nil {

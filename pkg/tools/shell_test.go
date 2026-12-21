@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -1986,4 +1987,58 @@ func TestShellTool_CustomAllowDoesNotBecomeStrictAllowlist(t *testing.T) {
 	if got != "" {
 		t.Fatalf("custom allow patterns should not become a strict allowlist, got: %q", got)
 	}
+}
+
+func TestShellTool_WriteAndSendKeysGuardSessionInput(t *testing.T) {
+	tool, err := NewExecTool(t.TempDir(), false)
+	require.NoError(t, err)
+
+	sm := NewSessionManager()
+	t.Cleanup(sm.Stop)
+	tool.sessionManager = sm
+
+	ctx := WithToolContext(context.Background(), "cli", "test")
+
+	var stdin bytes.Buffer
+	const sessionID = "pty-shell-guard"
+	sm.Add(&ProcessSession{
+		ID:           sessionID,
+		Command:      "sh",
+		PTY:          true,
+		Status:       "running",
+		stdinWriter:  &stdin,
+		outputBuffer: &bytes.Buffer{},
+		ptyKeyMode:   PtyKeyModeCSI,
+	})
+
+	for _, data := range []string{
+		"rm -rf /tmp/demo",
+		"rm -rf /tmp/demo\n",
+		"rm -rf /",
+	} {
+		result := tool.Execute(ctx, map[string]any{
+			"action":    "write",
+			"sessionId": sessionID,
+			"data":      data,
+		})
+		require.True(t, result.IsError, "data %q should be blocked, got: %s", data, result.ForLLM)
+		require.Contains(t, result.ForLLM, "blocked", "data %q: %s", data, result.ForLLM)
+		require.Empty(t, stdin.String(), "blocked input %q must not reach session stdin", data)
+	}
+
+	allowed := tool.Execute(ctx, map[string]any{
+		"action":    "write",
+		"sessionId": sessionID,
+		"data":      "echo safe\n",
+	})
+	require.False(t, allowed.IsError, "safe input should pass: %s", allowed.ForLLM)
+	require.Equal(t, "echo safe\n", stdin.String())
+
+	keys := tool.Execute(ctx, map[string]any{
+		"action":    "send-keys",
+		"sessionId": sessionID,
+		"keys":      "enter",
+	})
+	require.False(t, keys.IsError, "control-only send-keys should pass: %s", keys.ForLLM)
+	require.Equal(t, "echo safe\n\r", stdin.String())
 }
