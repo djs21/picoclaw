@@ -32,7 +32,7 @@
 > **Downstream fork:** This repository is a heavily customized downstream fork of
 > [Sipeed PicoClaw](https://github.com/sipeed/picoclaw). It keeps the upstream core and adds
 > fork-specific features such as curated workspace memory and the opt-in session notebook
-> context manager. Fork releases use their own version line, currently **v0.6.1**. Upstream
+> context manager. Fork releases use their own version line, currently **v0.6.2**. Upstream
 > website, download, and documentation links below refer to upstream PicoClaw; use this
 > README and the local `docs/` tree for this fork's behavior.
 
@@ -61,6 +61,8 @@
 > * **NOTE:** PicoClaw has recently merged many PRs. Recent builds may use 10-20MB RAM. Resource optimization is planned after feature stabilization.
 
 ## 📢 News
+
+2026-12-21 🚀 **v0.6.2 Released!** Ports P0 security fixes and P1 reliability/context improvements from `afjcjsbx/picoclaw`: authoritative `tools.cron.allow_command` enforcement (removing the `command_confirm` bypass in `add`/`update` and refusing persisted command jobs in `ExecuteJob`), `exec` command guard enforcement on `write`/`send-keys` session input, centralized `pkg/redact` exact + heuristic secret masking wired into `config.LoadConfig` and 3rd-party logging, opt-in per-channel `inbound_rate_limit` and daily session/sender token budgets (`state/token_budget.json`), the `tool_describe` discovery bridge for deferred tools with accepted-property validation hints, and synced DOX/cron docs.
 
 2026-12-17 🚀 **v0.6.1 Released!** Fork release with curated bounded workspace memory (`memory` tool with batch `add`/`patch`/`remove`/`restore`, screening, backups, and audit), the opt-in `context_manager: "notebook"` that combines deterministic VCC summaries with an append-only per-session observation notebook, observation-id lookup in `vcc_recall`, and synced OpenSpec/DOX documentation.
 
