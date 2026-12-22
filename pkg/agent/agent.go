@@ -28,6 +28,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/routing"
 	"github.com/sipeed/picoclaw/pkg/session"
 	"github.com/sipeed/picoclaw/pkg/state"
+	"github.com/sipeed/picoclaw/pkg/usage"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
@@ -59,6 +60,8 @@ type AgentLoop struct {
 	steering       *steeringQueue
 	tokenBudget    *TokenBudgetTracker
 	tokenBudgetMu  sync.Mutex
+	usageLedger    *usage.Ledger
+	usageLedgerMu  sync.Mutex
 	pendingSkills  sync.Map
 	pendingStops   sync.Map
 	mu             sync.RWMutex

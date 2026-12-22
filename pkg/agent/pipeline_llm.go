@@ -14,6 +14,7 @@ import (
 	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/usage"
 )
 
 // CallLLM performs an LLM call with fallback support, hook invocation, and retry logic.
@@ -556,6 +557,18 @@ func (p *Pipeline) CallLLM(
 			}
 			if al != nil {
 				al.recordTokenBudget(ts.sessionKey, budgetSenderKey(ts.channel, ts.opts.Dispatch.SenderID()), total)
+				modelName := ""
+				if ts.agent != nil {
+					modelName = ts.agent.Model
+				}
+				al.recordUsage(usage.Record{
+					Timestamp:        time.Now().UTC(),
+					SessionKey:       ts.sessionKey,
+					Channel:          ts.channel,
+					Model:            modelName,
+					PromptTokens:     exec.response.Usage.PromptTokens,
+					CompletionTokens: exec.response.Usage.CompletionTokens,
+				})
 			}
 		}
 	}

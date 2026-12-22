@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/usage"
 )
 
 const tokenBudgetDayFormat = "2006-01-02"
@@ -192,4 +193,24 @@ func (al *AgentLoop) recordTokenBudget(sessionKey, senderKey string, tokens int)
 		return
 	}
 	tracker.Record(sessionKey, senderKey, tokens, time.Now())
+}
+
+func (al *AgentLoop) getUsageLedger() *usage.Ledger {
+	if al == nil {
+		return nil
+	}
+	al.usageLedgerMu.Lock()
+	defer al.usageLedgerMu.Unlock()
+	if al.usageLedger == nil {
+		al.usageLedger = usage.NewLedger(usage.DefaultLedgerPath(config.GetHome()))
+	}
+	return al.usageLedger
+}
+
+func (al *AgentLoop) recordUsage(rec usage.Record) {
+	ledger := al.getUsageLedger()
+	if ledger == nil {
+		return
+	}
+	_ = ledger.Append(rec)
 }
