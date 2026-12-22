@@ -47,6 +47,8 @@ type ExecTool struct {
 	allowRemote         bool
 	maxOutputChars      int
 	sessionManager      *SessionManager
+	sessionCwdMu        sync.RWMutex
+	sessionCwds         map[string]string
 }
 
 var (
@@ -336,7 +338,9 @@ func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolRes
 	}
 
 	cwd := t.workingDir
+	explicitCwd := false
 	if wd, ok := args["cwd"].(string); ok && wd != "" {
+		explicitCwd = true
 		if t.restrictToWorkspace && t.workingDir != "" {
 			resolvedWD, err := validatePathWithAllowPaths(wd, t.workingDir, true, t.allowedPathPatterns)
 			if err != nil {
@@ -345,6 +349,10 @@ func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolRes
 			cwd = resolvedWD
 		} else {
 			cwd = wd
+		}
+	} else if !isBackground && runtime.GOOS != "windows" {
+		if saved := t.getSessionCwd(ToolSessionKey(ctx)); saved != "" {
+			cwd = saved
 		}
 	}
 
@@ -386,10 +394,31 @@ func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolRes
 		return t.runBackground(ctx, command, cwd, isPty)
 	}
 
-	return t.runSync(ctx, command, cwd)
+	return t.runSync(ctx, command, cwd, !explicitCwd)
 }
 
-func (t *ExecTool) runSync(ctx context.Context, command, cwd string) *ToolResult {
+func (t *ExecTool) getSessionCwd(sessionKey string) string {
+	if sessionKey == "" {
+		return ""
+	}
+	t.sessionCwdMu.RLock()
+	defer t.sessionCwdMu.RUnlock()
+	return t.sessionCwds[sessionKey]
+}
+
+func (t *ExecTool) setSessionCwd(sessionKey, dir string) {
+	if sessionKey == "" || dir == "" {
+		return
+	}
+	t.sessionCwdMu.Lock()
+	defer t.sessionCwdMu.Unlock()
+	if t.sessionCwds == nil {
+		t.sessionCwds = make(map[string]string)
+	}
+	t.sessionCwds[sessionKey] = dir
+}
+
+func (t *ExecTool) runSync(ctx context.Context, command, cwd string, trackCwd bool) *ToolResult {
 	// timeout == 0 means no timeout
 	var cmdCtx context.Context
 	var cancel context.CancelFunc
@@ -401,14 +430,21 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string) *ToolResult
 	defer cancel()
 
 	var cmd *exec.Cmd
+	cwdMarker := ""
 	if runtime.GOOS == "windows" {
 		cmd = exec.CommandContext(cmdCtx, "powershell", "-NoProfile", "-NonInteractive", "-Command", command)
 	} else {
-		cmd = exec.CommandContext(cmdCtx, "sh", "-c", command)
+		execCommand := command
+		if trackCwd && ToolSessionKey(ctx) != "" && strings.TrimSpace(command) != "" {
+			cwdMarker = makeCwdMarker()
+			execCommand = wrapCommandWithCwdMarker(command, cwdMarker)
+		}
+		cmd = exec.CommandContext(cmdCtx, "sh", "-c", execCommand)
 	}
 	if cwd != "" {
 		cmd.Dir = cwd
 	}
+	cmd.Env = sanitizedExecEnv(os.Environ(), cwd)
 
 	prepareCommandForTermination(cmd)
 
@@ -452,9 +488,41 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string) *ToolResult
 		}
 	}
 
-	output := stdout.String()
+	rawStdout := stdout.String()
+	if cwdMarker != "" {
+		var reportedCwd string
+		rawStdout, reportedCwd = stripCwdMarker(rawStdout, cwdMarker)
+		if reportedCwd != "" && reportedCwd != cwd {
+			if t.restrictToWorkspace && t.workingDir != "" {
+				resolved, resolveErr := filepath.EvalSymlinks(reportedCwd)
+				if resolveErr == nil {
+					if isAllowedPath(resolved, t.allowedPathPatterns) {
+						t.setSessionCwd(ToolSessionKey(ctx), resolved)
+					} else {
+						absWS, _ := filepath.Abs(t.workingDir)
+						wsResolved, _ := filepath.EvalSymlinks(absWS)
+						if wsResolved == "" {
+							wsResolved = absWS
+						}
+						if rel, relErr := filepath.Rel(wsResolved, resolved); relErr == nil && filepath.IsLocal(rel) {
+							t.setSessionCwd(ToolSessionKey(ctx), resolved)
+						} else {
+							logger.WarnCF("shell", "Ignoring persistent cwd outside workspace", map[string]any{
+								"reported_cwd": reportedCwd,
+								"workspace":    t.workingDir,
+							})
+						}
+					}
+				}
+			} else {
+				t.setSessionCwd(ToolSessionKey(ctx), reportedCwd)
+			}
+		}
+	}
+
+	output := stripANSI(rawStdout)
 	if stderr.Len() > 0 {
-		output += "\nSTDERR:\n" + stderr.String()
+		output += "\nSTDERR:\n" + stripANSI(stderr.String())
 	}
 
 	if err != nil {
@@ -480,6 +548,9 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string) *ToolResult
 			// Add signal information if killed by signal (Unix)
 			if exitCode == -1 {
 				output += " (killed by signal)"
+			}
+			if note := exitNoteForCommand(command, exitCode); note != "" {
+				output += "\n" + note
 			}
 		} else {
 			output += fmt.Sprintf("\n\n[Command failed: %v]", err)
