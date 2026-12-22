@@ -32,7 +32,7 @@
 > **Downstream fork:** This repository is a heavily customized downstream fork of
 > [Sipeed PicoClaw](https://github.com/sipeed/picoclaw). It keeps the upstream core and adds
 > fork-specific features such as curated workspace memory and the opt-in session notebook
-> context manager. Fork releases use their own version line, currently **v0.6.4**. Upstream
+> context manager. Fork releases use their own version line, currently **v0.6.5**. Upstream
 > website, download, and documentation links below refer to upstream PicoClaw; use this
 > README and the local `docs/` tree for this fork's behavior.
 
@@ -61,6 +61,8 @@
 > * **NOTE:** PicoClaw has recently merged many PRs. Recent builds may use 10-20MB RAM. Resource optimization is planned after feature stabilization.
 
 ## 📢 News
+
+2026-12-22 🚀 **v0.6.5 Released!** Added Telegram processing reaction (`👀`) via `ReactionCapable` (`ReactToMessage` + idempotent `undo`), pairing cleanly with `placeholder.enabled: false` and `typing.enabled: true` so replies arrive as fresh messages with full push notifications and no `"Thinking..."` clutter.
 
 2026-12-22 🚀 **v0.6.4 Released!** Lean ports from `afjcjsbx/picoclaw` (binary **22.7 MB / 23.8 MB**, down `-33.4%` cumulatively from `v0.6.2`): replaced `lipgloss`/`termenv` in `cmd/picoclaw/internal/cliui` with plain output + ANSI 16-color escapes (dropping 12 Go modules, `-639 KB` binary), and added opt-in `agents.defaults.auxiliary.subagent` model override for child `SubTurn`s with graceful fallback to the base agent model.
 
