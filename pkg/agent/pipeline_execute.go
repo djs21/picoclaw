@@ -694,6 +694,12 @@ toolLoop:
 		if len(toolResult.Media) > 0 && !toolResult.ResponseHandled {
 			toolResultMedia = append(toolResultMedia, toolResult.Media...)
 		}
+
+		loopAction, loopMsg := ts.loopDetector.Record(toolName, toolArgs, toolResult.IsError, contentForLLM)
+		if loopAction == loopActionWarn {
+			contentForLLM += "\n\n" + loopMsg
+		}
+
 		toolResultMsg := toolResultPromptMessage(contentForLLM, toolCallID, toolResultMedia)
 		al.emitEvent(
 			runtimeevents.KindAgentToolExecEnd,
@@ -718,6 +724,12 @@ toolLoop:
 			ts.agent.Sessions.AddFullMessage(ts.sessionKey, toolResultMsg)
 			ts.recordPersistedMessage(toolResultMsg)
 			ts.ingestMessage(turnCtx, al, toolResultMsg)
+		}
+
+		if loopAction == loopActionStop {
+			exec.messages = messages
+			exec.finalContent = loopMsg
+			return ToolControlBreak
 		}
 
 		if steerMsgs := al.dequeueSteeringMessagesForScope(ts.sessionKey); len(steerMsgs) > 0 {
