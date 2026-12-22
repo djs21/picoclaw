@@ -32,7 +32,7 @@
 > **Downstream fork:** This repository is a heavily customized downstream fork of
 > [Sipeed PicoClaw](https://github.com/sipeed/picoclaw). It keeps the upstream core and adds
 > fork-specific features such as curated workspace memory and the opt-in session notebook
-> context manager. Fork releases use their own version line, currently **v0.6.2**. Upstream
+> context manager. Fork releases use their own version line, currently **v0.6.3**. Upstream
 > website, download, and documentation links below refer to upstream PicoClaw; use this
 > README and the local `docs/` tree for this fork's behavior.
 
@@ -61,6 +61,8 @@
 > * **NOTE:** PicoClaw has recently merged many PRs. Recent builds may use 10-20MB RAM. Resource optimization is planned after feature stabilization.
 
 ## 📢 News
+
+2026-12-22 🚀 **v0.6.3 Released!** Major slim-down release (`~39.3k` LOC removed, binary **-31.5%** smaller from `35.7 MB` to `24.4 MB`): pruned `pkg/seahorse` (+ aligned `cmd/membench` to `legacy`), pruned 17 unused channels leaving 4 core channels (`telegram`, `discord`, `whatsapp` bridge, `pico`), removed `mautrix`, `goolm`, `whatsmeow`, `libsignal`, and SQLite from the core binary, simplified build tags to `-tags stdjson` across `Makefile`, CI, and DOX `AGENTS.md`, and trimmed `config/config.example.json`.
 
 2026-12-21 🚀 **v0.6.2 Released!** Ports P0 security fixes and P1 reliability/context improvements from `afjcjsbx/picoclaw`: authoritative `tools.cron.allow_command` enforcement (removing the `command_confirm` bypass in `add`/`update` and refusing persisted command jobs in `ExecuteJob`), `exec` command guard enforcement on `write`/`send-keys` session input, centralized `pkg/redact` exact + heuristic secret masking wired into `config.LoadConfig` and 3rd-party logging, opt-in per-channel `inbound_rate_limit` and daily session/sender token budgets (`state/token_budget.json`), the `tool_describe` discovery bridge for deferred tools with accepted-property validation hints, and synced DOX/cron docs.
 
