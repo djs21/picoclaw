@@ -2066,3 +2066,18 @@ func TestGuardCommand_ReportsOffendingPathAndResolvesCwdSymlink(t *testing.T) {
 	require.Contains(t, blocked, outside)
 	require.Contains(t, blocked, "cwd is already")
 }
+
+func TestGuardCommand_AllowsSafePathWithTrailingShellPunctuation(t *testing.T) {
+	tool, err := NewExecTool(t.TempDir(), true)
+	require.NoError(t, err)
+
+	for _, cmd := range []string{
+		"ls 2>/dev/null; echo done",
+		"ls 2>/dev/null",
+		"(ls 2>/dev/null)",
+		"ls 2>/dev/null, echo ok",
+	} {
+		got := tool.guardCommand(cmd, tool.workingDir)
+		require.Empty(t, got, "command %q should be allowed, got: %q", cmd, got)
+	}
+}

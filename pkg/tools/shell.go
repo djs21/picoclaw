@@ -1269,7 +1269,11 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 				}
 			}
 
-			p, err := commandPathAbs(commandPathTextFromMatch(cmd, loc[0], loc[1]), cwdPath)
+			rawPath := strings.TrimRight(commandPathTextFromMatch(cmd, loc[0], loc[1]), ";,)]}|&<>")
+			if rawPath == "" {
+				continue
+			}
+			p, err := commandPathAbs(rawPath, cwdPath)
 			if err != nil {
 				continue
 			}
