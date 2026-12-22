@@ -42,10 +42,6 @@ func (c *Config) CollectSecrets() []string {
 			switch ch := bc.extend.(type) {
 			case *TelegramSettings:
 				addSecure(ch.Token)
-			case *FeishuSettings:
-				addSecure(ch.VerificationToken)
-				addSecure(ch.EncryptKey)
-				addSecure(ch.AppSecret)
 			case *DiscordSettings:
 				addSecure(ch.Token)
 			case *SlackSettings:
@@ -56,15 +52,9 @@ func (c *Config) CollectSecrets() []string {
 			case *LINESettings:
 				addSecure(ch.ChannelAccessToken)
 				addSecure(ch.ChannelSecret)
-			case *OneBotSettings:
-				addSecure(ch.AccessToken)
-			case *WeixinSettings:
-				addSecure(ch.Token)
 			case *PicoSettings:
 				addSecure(ch.Token)
 			case *PicoClientSettings:
-				addSecure(ch.Token)
-			case *VKSettings:
 				addSecure(ch.Token)
 			}
 		}
