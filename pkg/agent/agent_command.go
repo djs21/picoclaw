@@ -9,7 +9,9 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/commands"
+	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/usage"
 )
 
 func (al *AgentLoop) handleCommand(
@@ -297,6 +299,13 @@ func (al *AgentLoop) buildCommandsRuntime(
 				UsedPercent:       usage.UsedPercent,
 				MessageCount:      len(history),
 			}
+		}
+
+		rt.GetUsageSummary = func() (usage.Summary, error) {
+			if opts == nil || strings.TrimSpace(opts.SessionKey) == "" {
+				return usage.Summary{ByModel: map[string]*usage.ModelTotals{}}, nil
+			}
+			return usage.SummarizeSession(usage.DefaultLedgerPath(config.GetHome()), opts.SessionKey)
 		}
 	}
 	return rt

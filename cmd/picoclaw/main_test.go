@@ -48,6 +48,7 @@ func TestNewPicoclawCommand(t *testing.T) {
 		"skills",
 		"status",
 		"update",
+		"usage",
 		"version",
 	}
 
