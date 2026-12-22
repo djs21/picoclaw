@@ -44,14 +44,6 @@ func (c *Config) CollectSecrets() []string {
 				addSecure(ch.Token)
 			case *DiscordSettings:
 				addSecure(ch.Token)
-			case *SlackSettings:
-				addSecure(ch.BotToken)
-				addSecure(ch.AppToken)
-			case *MatrixSettings:
-				addSecure(ch.AccessToken)
-			case *LINESettings:
-				addSecure(ch.ChannelAccessToken)
-				addSecure(ch.ChannelSecret)
 			case *PicoSettings:
 				addSecure(ch.Token)
 			case *PicoClientSettings:
