@@ -32,7 +32,7 @@
 > **Downstream fork:** This repository is a heavily customized downstream fork of
 > [Sipeed PicoClaw](https://github.com/sipeed/picoclaw). It keeps the upstream core and adds
 > fork-specific features such as curated workspace memory and the opt-in session notebook
-> context manager. Fork releases use their own version line, currently **v0.6.5**. Upstream
+> context manager. Fork releases use their own version line, currently **v0.7.0**. Upstream
 > website, download, and documentation links below refer to upstream PicoClaw; use this
 > README and the local `docs/` tree for this fork's behavior.
 
@@ -61,6 +61,8 @@
 > * **NOTE:** PicoClaw has recently merged many PRs. Recent builds may use 10-20MB RAM. Resource optimization is planned after feature stabilization.
 
 ## 📢 News
+
+2026-12-22 🚀 **v0.7.0 Released!** Runaway tool-loop prevention and clearer `exec` safety diagnostics: added pure-Go per-turn `toolLoopDetector` (warns at 3 identical calls, stops at 5; stops after 4 consecutive safety-guard blocks with an actionable message; resets on success), and updated `ExecTool.guardCommand` to resolve `cwdPath` symlinks and report the exact offending path plus workspace `cwd` hint.
 
 2026-12-22 🚀 **v0.6.5 Released!** Added Telegram processing reaction (`👀`) via `ReactionCapable` (`ReactToMessage` + idempotent `undo`), pairing cleanly with `placeholder.enabled: false` and `typing.enabled: true` so replies arrive as fresh messages with full push notifications and no `"Thinking..."` clutter.
 
