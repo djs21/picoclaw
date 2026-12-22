@@ -3,7 +3,7 @@
 ## Purpose
 Internal packages of the picoclaw binary: `agent`, `auth`, `cliui`, `config`,
 `cron`, `gateway`, `helpers`, `migrate`, `model`, `onboard`, `skills`, `status`,
-`version`. Not importable outside `cmd/picoclaw`.
+`usage`, `version`. Not importable outside `cmd/picoclaw`.
 
 ## Ownership
 Parent: `cmd/AGENTS.md`. Root owns `go.mod` and build tags.

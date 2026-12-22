@@ -668,3 +668,10 @@ Note: Nested map-style config (for example `tools.mcp.servers.<name>.*`) is conf
 environment variables.
 
 For MCP tools, `tools.mcp.max_inline_text_chars` controls how much text result is kept inline in model context. The threshold is counted in Unicode characters (Go runes), not bytes. For example, `16384` means up to 16,384 characters inline, which may occupy more than 16 KB for multibyte text such as CJK. Above this threshold, PicoClaw saves the MCP text result as a local artifact in the agent workspace and gives the model a short note plus a structured `[file:...]` artifact path instead of injecting the full payload into context.
+
+## Result Budgets, Exec UX, and Usage Ledger
+
+- **Tool-result budget & artifact spill**: Foreground `exec` output is bounded dynamically from the active model's context window (~15% per result clamped to `4–64 KiB`, ~30% per turn target clamped to `16–128 KiB`). Oversized outputs are saved to `<workspace>/.artifacts/` (`0700`/`0600`) and replaced inline with a UTF-8-safe head+tail preview referencing the relative artifact path. Override with `tools.exec.max_output_chars` (`0` = dynamic) or `tools.read_file.max_lines` (`0` = unlimited default in line mode).
+- **Foreground `exec` UX**: Strips ANSI CSI/OSC escape sequences, appends non-error `exitNote` hints for `grep`/`rg`/`diff`/`test`/`[` exit code `1`, passes an allowlisted child environment (secret-named variables omitted), and persists per-session `cwd` on Unix via a stripped `pwd -P` marker (validated against workspace restrictions).
+- **Telegram group pre-filter**: Group trigger rules (`isBotMentioned` / `ShouldRespondInGroup`) are evaluated before downloading message or quoted-reply attachments in non-private chats.
+- **Usage ledger**: Provider turns append to `<stateDir>/usage.jsonl` (mode `0600`, reasoning tokens counted as output). Query session totals in chat with `/usage` (alias `/cost`) or multi-day totals from the terminal with `picoclaw usage --days 7 [--json]`.

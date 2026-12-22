@@ -32,6 +32,9 @@ Parent: `pkg/AGENTS.md`.
   summaries at the separator only when the notebook preamble identifies them, serializes
   per-session compactions, and emits compress/summarize events. `Clear` removes the sidecar.
   `instance.go` registers `vcc_recall` for `context_manager` `"vcc"` or `"notebook"`.
+- Tool execution (`pipeline_execute.go`) attaches the active model context window via
+  `tools.WithToolContextWindow`, and LLM completion (`pipeline_llm.go`) appends turn
+  token usage to `pkg/usage` (`state/usage.jsonl`) alongside `TokenBudgetTracker`.
 
 ## Work Guidance
 

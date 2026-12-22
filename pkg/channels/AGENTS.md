@@ -13,6 +13,8 @@ Parent: `pkg/AGENTS.md`.
   `pkg/channels/base.go`.
 - Registered via `pkg/channels/registry.go` and `pkg/channels/manager.go`.
 - Channel docs live under `docs/channels/`.
+- Telegram `handleMessages` evaluates bot mention and `ShouldRespondInGroup` rules
+  before downloading message or quoted-reply attachments in non-private chats.
 
 ## Work Guidance
 

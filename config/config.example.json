@@ -259,7 +259,8 @@
       "enabled": true,
       "enable_deny_patterns": true,
       "custom_deny_patterns": null,
-      "custom_allow_patterns": null
+      "custom_allow_patterns": null,
+      "max_output_chars": 0
     },
     "skills": {
       "enabled": true,
@@ -313,7 +314,8 @@
     },
     "read_file": {
       "enabled": true,
-      "mode": "bytes"
+      "mode": "bytes",
+      "max_lines": 0
     },
     "send_tts": {
       "enabled": false

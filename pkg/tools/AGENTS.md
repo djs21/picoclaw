@@ -48,6 +48,15 @@ Parent: `pkg/AGENTS.md`.
   receives `WithProtectedPaths` for `<workspace>/memory/MEMORY.md` and
   `<workspace>/USER.md` and refuses every write mode on them; reads stay
   allowed and `exec` remains the documented escape hatch.
+- Inline tool output budgeting (`pkg/tools/result_budget.go`) scales dynamically from
+  `ToolContextWindow(ctx)` (~15% per result clamped 4–64 KiB; ~30% per turn clamped
+  16–128 KiB), honors `tools.exec.max_output_chars` and `tools.read_file.max_lines`,
+  spills oversized outputs to `<workspace>/.artifacts/` (`0700`/`0600`), and returns
+  UTF-8-safe head+tail previews.
+- Foreground `exec` UX (`pkg/tools/shell_env.go`, `pkg/tools/shell.go`) strips ANSI
+  CSI/OSC escapes, appends non-error `exitNote` hints for `grep`/`rg`/`diff`/`test`/`[`
+  exit code `1`, sanitizes child env via an allowlist omitting secret-named vars, and
+  persists per-session `cwd` on Unix via a stripped `pwd -P` marker (workspace-checked).
 
 ## Work Guidance
 
