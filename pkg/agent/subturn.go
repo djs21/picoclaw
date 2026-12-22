@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg/config"
 	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/providers"
@@ -360,6 +362,7 @@ func spawnSubTurn(
 	}
 	ephemeralStore := newEphemeralSession(nil)
 	agent := *baseAgent // shallow copy
+	applyAuxiliarySubagentModel(al.cfg, &agent)
 	agent.Sessions = ephemeralStore
 	// Clone the tool registry so child turn's tool registrations
 	// don't pollute the parent's registry.
@@ -704,5 +707,39 @@ func (e *ephemeralSessionStore) ListSessions() []string { return nil }
 func (e *ephemeralSessionStore) truncateLocked() {
 	if len(e.history) > maxEphemeralHistorySize {
 		e.history = e.history[len(e.history)-maxEphemeralHistorySize:]
+	}
+}
+
+// applyAuxiliarySubagentModel overrides a child SubTurn's model slot when
+// agents.defaults.auxiliary.subagent points to a valid model_list entry.
+// Unset, unknown, or unusable slots keep the base agent's model unchanged.
+func applyAuxiliarySubagentModel(cfg *config.Config, child *AgentInstance) {
+	if cfg == nil || child == nil {
+		return
+	}
+	slot := strings.TrimSpace(cfg.Agents.Defaults.Auxiliary.Subagent)
+	if slot == "" {
+		return
+	}
+	mc, err := cfg.GetModelConfig(slot)
+	if err != nil || mc == nil || strings.TrimSpace(mc.Model) == "" {
+		logger.WarnCF("agent", "Ignoring unknown or unusable auxiliary.subagent model slot", map[string]any{
+			"slot": slot,
+		})
+		return
+	}
+	candidates := resolveModelCandidates(cfg, cfg.Agents.Defaults.Provider, slot, nil)
+	if len(candidates) == 0 {
+		logger.WarnCF("agent", "Ignoring auxiliary.subagent model slot with no usable candidates", map[string]any{
+			"slot": slot,
+		})
+		return
+	}
+	child.Model = slot
+	child.Candidates = candidates
+	child.ThinkingLevel = parseThinkingLevel(mc.ThinkingLevel)
+	child.ThinkingLevelConfigured = isConfiguredThinkingLevel(mc.ThinkingLevel)
+	if provider := resolvePrimaryProviderForCandidate(cfg, child.Workspace, child.ID, candidates[0], child.Provider); provider != nil {
+		child.Provider = provider
 	}
 }
