@@ -178,3 +178,16 @@ func TestCollectFlagRows_UsageInRightColumn(t *testing.T) {
 		t.Errorf("expected usage in right column, got %q", rows[0][1])
 	}
 }
+
+func TestColorize_EnabledAndDisabled(t *testing.T) {
+	if got := colorize(ansiRed, "Error:", false); got != "Error:" {
+		t.Fatalf("colorize disabled = %q, want plain %q", got, "Error:")
+	}
+	want := ansiRed + "Error:" + ansiReset
+	if got := colorize(ansiRed, "Error:", true); got != want {
+		t.Fatalf("colorize enabled = %q, want %q", got, want)
+	}
+	if got := colorize(ansiBlue, "", true); got != "" {
+		t.Fatalf("colorize empty = %q, want empty", got)
+	}
+}

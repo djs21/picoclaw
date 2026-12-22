@@ -82,7 +82,7 @@ func syncCliUIColor(root *cobra.Command) {
 	cliui.Init(no || os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb")
 }
 
-// earlyColorDisabled matches lipgloss/banner behavior from env and argv before Cobra parses flags.
+// earlyColorDisabled matches banner/cliui behavior from env and argv before Cobra parses flags.
 func earlyColorDisabled() bool {
 	if os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb" {
 		return true
