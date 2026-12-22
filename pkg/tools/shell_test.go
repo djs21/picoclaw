@@ -2042,3 +2042,27 @@ func TestShellTool_WriteAndSendKeysGuardSessionInput(t *testing.T) {
 	require.False(t, keys.IsError, "control-only send-keys should pass: %s", keys.ForLLM)
 	require.Equal(t, "echo safe\n\r", stdin.String())
 }
+
+func TestGuardCommand_ReportsOffendingPathAndResolvesCwdSymlink(t *testing.T) {
+	realWS := t.TempDir()
+	linkParent := t.TempDir()
+	linkWS := filepath.Join(linkParent, "ws-link")
+	require.NoError(t, os.Symlink(realWS, linkWS))
+
+	insideFile := filepath.Join(realWS, "hello.txt")
+	require.NoError(t, os.WriteFile(insideFile, []byte("ok"), 0o644))
+
+	tool, err := NewExecTool(linkWS, true)
+	require.NoError(t, err)
+
+	// Resolved path inside symlinked workspace must be allowed.
+	got := tool.guardCommand("cat "+insideFile, linkWS)
+	require.Empty(t, got, "path inside resolved workspace should be allowed, got: %q", got)
+
+	// Outside path must mention the offending path and workspace cwd hint.
+	outside := filepath.Join(t.TempDir(), "secret.txt")
+	blocked := tool.guardCommand("cat "+outside, linkWS)
+	require.Contains(t, blocked, "path outside working dir")
+	require.Contains(t, blocked, outside)
+	require.Contains(t, blocked, "cwd is already")
+}

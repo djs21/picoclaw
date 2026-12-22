@@ -1203,6 +1203,9 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 		if err != nil {
 			return ""
 		}
+		if resolvedCwd, err := filepath.EvalSymlinks(cwdPath); err == nil {
+			cwdPath = resolvedCwd
+		}
 
 		// Web URL schemes whose path components (starting with //) should be exempt
 		// from workspace sandbox checks. file: is intentionally excluded so that
@@ -1300,7 +1303,11 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 			}
 
 			if strings.HasPrefix(rel, "..") {
-				return "Command blocked by safety guard (path outside working dir)"
+				return fmt.Sprintf(
+					"Command blocked by safety guard (path outside working dir: %s; cwd is already %s)",
+					p,
+					cwdPath,
+				)
 			}
 		}
 	}
