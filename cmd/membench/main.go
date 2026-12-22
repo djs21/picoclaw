@@ -35,7 +35,7 @@ var (
 )
 
 func main() {
-	// Suppress seahorse INFO logs during benchmark
+	// Suppress INFO logs during benchmark
 	logger.SetLevel(logger.WARN)
 
 	rootCmd := &cobra.Command{
@@ -50,7 +50,7 @@ func main() {
 	}
 	ingestCmd.Flags().StringVar(&flagData, "data", "", "LOCOMO dataset directory (required)")
 	ingestCmd.Flags().StringVar(&flagOut, "out", "./bench-out", "output working directory")
-	ingestCmd.Flags().StringVar(&flagMode, "mode", "all", "modes to ingest: legacy, seahorse, or all")
+	ingestCmd.Flags().StringVar(&flagMode, "mode", "all", "modes to ingest: legacy or all")
 
 	evalCmd := &cobra.Command{
 		Use:   "eval",
@@ -59,7 +59,7 @@ func main() {
 	}
 	evalCmd.Flags().StringVar(&flagData, "data", "", "LOCOMO dataset directory (required)")
 	evalCmd.Flags().StringVar(&flagOut, "out", "./bench-out", "output working directory")
-	evalCmd.Flags().StringVar(&flagMode, "mode", "all", "modes to evaluate: legacy, seahorse, or all")
+	evalCmd.Flags().StringVar(&flagMode, "mode", "all", "modes to evaluate: legacy or all")
 	evalCmd.Flags().IntVar(&flagBudget, "budget", 4000, "token budget for retrieval")
 	evalCmd.Flags().
 		StringVar(&flagEvalMode, "eval-mode", "token", "evaluation mode: token (direct match) or llm (LLM-as-Judge)")
@@ -92,7 +92,7 @@ func main() {
 	}
 	runCmd.Flags().StringVar(&flagData, "data", "", "LOCOMO dataset directory (required)")
 	runCmd.Flags().StringVar(&flagOut, "out", "./bench-out", "output working directory")
-	runCmd.Flags().StringVar(&flagMode, "mode", "all", "modes to run: legacy, seahorse, or all")
+	runCmd.Flags().StringVar(&flagMode, "mode", "all", "modes to run: legacy or all")
 	runCmd.Flags().IntVar(&flagBudget, "budget", 4000, "token budget for retrieval")
 	runCmd.Flags().
 		StringVar(&flagEvalMode, "eval-mode", "token", "evaluation mode: token (direct match) or llm (LLM-as-Judge)")
@@ -121,7 +121,7 @@ func main() {
 func modesFromFlag() []string {
 	switch strings.ToLower(flagMode) {
 	case "all":
-		return []string{"legacy", "seahorse"}
+		return []string{"legacy"}
 	default:
 		return []string{strings.ToLower(flagMode)}
 	}
@@ -136,7 +136,6 @@ func runIngest(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
-	ctx := context.Background()
 	samples, err := LoadDataset(flagData)
 	if err != nil {
 		return fmt.Errorf("load dataset: %w", err)
@@ -151,15 +150,6 @@ func runIngest(cmd *cobra.Command, args []string) error {
 				legacy.IngestSample(&samples[i])
 			}
 			log.Printf("legacy: ingested %d samples", len(samples))
-		case "seahorse":
-			dbPath := filepath.Join(flagOut, "seahorse.db")
-			if err := os.MkdirAll(flagOut, 0o755); err != nil {
-				return fmt.Errorf("create out dir: %w", err)
-			}
-			_, err := IngestSeahorse(ctx, samples, dbPath)
-			if err != nil {
-				return fmt.Errorf("ingest seahorse: %w", err)
-			}
 		}
 	}
 	return nil
@@ -241,21 +231,6 @@ func runEval(cmd *cobra.Command, args []string) error {
 				results := EvalLegacy(ctx, samples, legacy, flagBudget)
 				tokenResults = append(tokenResults, results...)
 				log.Printf("legacy: evaluated %d samples", len(results))
-			}
-		case "seahorse":
-			dbPath := filepath.Join(flagOut, "seahorse.db")
-			ir, err := IngestSeahorse(ctx, samples, dbPath)
-			if err != nil {
-				return fmt.Errorf("ingest seahorse: %w", err)
-			}
-			if useLLM {
-				results := EvalSeahorseLLM(ctx, samples, ir, flagBudget, answerClient, judgeClient, flagConcurrency)
-				llmResults = append(llmResults, results...)
-				log.Printf("seahorse-llm: evaluated %d samples", len(results))
-			} else {
-				results := EvalSeahorse(ctx, samples, ir, flagBudget)
-				tokenResults = append(tokenResults, results...)
-				log.Printf("seahorse: evaluated %d samples", len(results))
 			}
 		}
 	}

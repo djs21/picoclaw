@@ -25,14 +25,6 @@ func TestVCCRecallRegistration_LegacyExcluded(t *testing.T) {
 	}
 }
 
-func TestVCCRecallRegistration_SeahorseExcluded(t *testing.T) {
-	cfg := newTestConfigForVCCRecall(t, "seahorse", false, false)
-	inst := NewAgentInstance(nil, &cfg.Agents.Defaults, cfg, nil)
-	if _, ok := inst.Tools.Get("vcc_recall"); ok {
-		t.Fatal("vcc_recall must not be registered when context_manager=seahorse")
-	}
-}
-
 func TestVCCRecallRegistration_NotebookCoreWhenLazyOff(t *testing.T) {
 	cfg := newTestConfigForVCCRecall(t, "notebook", false, false)
 	inst := NewAgentInstance(nil, &cfg.Agents.Defaults, cfg, nil)

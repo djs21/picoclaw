@@ -5,12 +5,10 @@ import (
 	"fmt"
 	"log"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
 
-	"github.com/sipeed/picoclaw/pkg/seahorse"
 )
 
 const answerSystemPrompt = `You are a helpful assistant. Given conversation context, answer the question concisely and accurately. If the answer is not in the context, say "I don't know". Answer in 1-3 sentences maximum.`
@@ -188,138 +186,6 @@ func EvalLegacyLLM(
 
 		results = append(results, EvalResult{
 			Mode:      "legacy-llm",
-			SampleID:  sample.SampleID,
-			QAResults: qaResults,
-			Agg:       aggregateMetrics(qaResults),
-		})
-	}
-	return results
-}
-
-// buildSeahorseContext retrieves context for a seahorse QA item.
-func buildSeahorseContext(
-	ctx context.Context,
-	ir *SeahorseIngestResult,
-	sample *LocomoSample,
-	qa *LocomoQA,
-	budgetTokens int,
-) string {
-	store := ir.Engine.GetRetrieval().Store()
-	retrieval := ir.Engine.GetRetrieval()
-	convID := ir.ConvMap[sample.SampleID]
-
-	keywords := ExtractKeywords(qa.Question)
-	bestRank := map[int64]float64{}
-	for _, kw := range keywords {
-		searchResults, err := store.SearchMessages(ctx, seahorse.SearchInput{
-			Pattern:        kw,
-			ConversationID: convID,
-			Limit:          20,
-		})
-		if err != nil {
-			continue
-		}
-		for _, sr := range searchResults {
-			if sr.MessageID > 0 {
-				if prev, ok := bestRank[sr.MessageID]; !ok || sr.Rank < prev {
-					bestRank[sr.MessageID] = sr.Rank
-				}
-			}
-		}
-	}
-
-	messageIDs := make([]int64, 0, len(bestRank))
-	for id := range bestRank {
-		messageIDs = append(messageIDs, id)
-	}
-	sort.Slice(messageIDs, func(i, j int) bool {
-		return bestRank[messageIDs[i]] < bestRank[messageIDs[j]]
-	})
-
-	var contentParts []string
-	if len(messageIDs) > 0 {
-		expandResult, err := retrieval.ExpandMessages(ctx, messageIDs)
-		if err == nil {
-			for _, msg := range expandResult.Messages {
-				contentParts = append(contentParts, msg.Content)
-			}
-		}
-	}
-	if len(contentParts) == 0 {
-		return ""
-	}
-	truncated, _ := BudgetTruncate(contentParts, budgetTokens)
-	return StringListToContent(truncated)
-}
-
-// EvalSeahorseLLM evaluates seahorse retrieval using LLM generation + LLM-as-Judge.
-func EvalSeahorseLLM(
-	ctx context.Context,
-	samples []LocomoSample,
-	ir *SeahorseIngestResult,
-	budgetTokens int,
-	answerClient, judgeClient *LLMClient,
-	concurrency int,
-) []EvalResult {
-	if concurrency < 1 {
-		concurrency = 1
-	}
-	totalQA := countTotalQA(samples)
-	results := make([]EvalResult, 0, len(samples))
-
-	for si := range samples {
-		sample := &samples[si]
-		if _, ok := ir.ConvMap[sample.SampleID]; !ok {
-			log.Printf("WARN: no conversation ID for sample %s", sample.SampleID)
-			continue
-		}
-
-		qaResults := make([]QAResult, len(sample.QA))
-
-		evalOne := func(qi int) {
-			qa := &sample.QA[qi]
-			contextText := buildSeahorseContext(ctx, ir, sample, qa, budgetTokens)
-			if contextText == "" {
-				qaResults[qi] = QAResult{
-					Question:   qa.Question,
-					Category:   qa.Category,
-					GoldAnswer: qa.AnswerString(),
-					TokenF1:    0.0,
-					HitRate:    0.0,
-				}
-				log.Printf("[seahorse-llm] sample=%s q=%d/%d score=0.00 answer=(no context)",
-					sample.SampleID, si*len(sample.QA)+qi+1, totalQA)
-				return
-			}
-			out := evalQAWorker(ctx, qaWork{
-				sampleID: sample.SampleID, qaIndex: qi,
-				globalIndex: si*len(sample.QA) + qi + 1, totalQA: totalQA,
-				qa: qa, contextText: contextText, sample: sample,
-			}, answerClient, judgeClient, "seahorse-llm")
-			qaResults[qi] = out.result
-		}
-
-		if concurrency <= 1 {
-			for qi := range sample.QA {
-				evalOne(qi)
-			}
-		} else {
-			sem := make(chan struct{}, concurrency)
-			var wg sync.WaitGroup
-			for qi := range sample.QA {
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
-					sem <- struct{}{}
-					defer func() { <-sem }()
-					evalOne(qi)
-				}()
-			}
-			wg.Wait()
-		}
-
-		results = append(results, EvalResult{
-			Mode:      "seahorse-llm",
 			SampleID:  sample.SampleID,
 			QAResults: qaResults,
 			Agg:       aggregateMetrics(qaResults),

@@ -4,13 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
-	"github.com/sipeed/picoclaw/pkg/seahorse"
 )
 
 // EvalResult holds per-sample evaluation results for one mode.
@@ -94,114 +92,6 @@ func EvalLegacy(
 	return results
 }
 
-// EvalSeahorse evaluates using seahorse short memory (per-keyword search + expand).
-func EvalSeahorse(
-	ctx context.Context,
-	samples []LocomoSample,
-	ir *SeahorseIngestResult,
-	budgetTokens int,
-) []EvalResult {
-	store := ir.Engine.GetRetrieval().Store()
-	retrieval := ir.Engine.GetRetrieval()
-
-	results := make([]EvalResult, 0, len(samples))
-	for si := range samples {
-		sample := &samples[si]
-		convID, ok := ir.ConvMap[sample.SampleID]
-		if !ok {
-			log.Printf("WARN: no conversation ID for sample %s", sample.SampleID)
-			continue
-		}
-
-		qaResults := make([]QAResult, 0, len(sample.QA))
-		for qi := range sample.QA {
-			qa := &sample.QA[qi]
-			keywords := ExtractKeywords(qa.Question)
-
-			// Search each keyword individually and union results,
-			// tracking best BM25 rank per message for relevance sorting.
-			bestRank := map[int64]float64{}
-			for _, kw := range keywords {
-				searchResults, err := store.SearchMessages(ctx, seahorse.SearchInput{
-					Pattern:        kw,
-					ConversationID: convID,
-					Limit:          20,
-				})
-				if err != nil {
-					log.Printf("WARN: search failed for keyword %q: %v", kw, err)
-					continue
-				}
-				for _, sr := range searchResults {
-					if sr.MessageID > 0 {
-						if prev, ok := bestRank[sr.MessageID]; !ok || sr.Rank < prev {
-							bestRank[sr.MessageID] = sr.Rank
-						}
-					}
-				}
-			}
-			// Sort messageIDs by rank ascending (best/most-negative first).
-			// BudgetTruncate walks from the front, keeping best-ranked messages.
-			// Note: SQLite FTS5 bm25() returns negative values where more
-			// negative = better match.
-			messageIDs := make([]int64, 0, len(bestRank))
-			for id := range bestRank {
-				messageIDs = append(messageIDs, id)
-			}
-			sort.Slice(messageIDs, func(i, j int) bool {
-				return bestRank[messageIDs[i]] < bestRank[messageIDs[j]]
-			})
-
-			// Expand messages to get full content
-			var contentParts []string
-			if len(messageIDs) > 0 {
-				expandResult, err := retrieval.ExpandMessages(ctx, messageIDs)
-				if err != nil {
-					log.Printf("WARN: expand failed for sample %s: %v", sample.SampleID, err)
-				} else {
-					for _, msg := range expandResult.Messages {
-						contentParts = append(contentParts, msg.Content)
-					}
-				}
-			}
-
-			if len(contentParts) == 0 {
-				qaResults = append(qaResults, QAResult{
-					Question:   qa.Question,
-					Category:   qa.Category,
-					GoldAnswer: qa.AnswerString(),
-					TokenF1:    0.0,
-					HitRate:    0.0,
-				})
-				continue
-			}
-
-			// Budget truncate (drop worst-ranked)
-			truncated, _ := BudgetTruncate(contentParts, budgetTokens)
-			context := StringListToContent(truncated)
-
-			f1 := TokenOverlapF1(context, qa.AnswerString())
-			hitRate := RecallHitRate(qa.Evidence, sample, context)
-
-			qaResults = append(qaResults, QAResult{
-				Question:   qa.Question,
-				Category:   qa.Category,
-				GoldAnswer: qa.AnswerString(),
-				TokenF1:    f1,
-				HitRate:    hitRate,
-			})
-		}
-
-		results = append(results, EvalResult{
-			Mode:      "seahorse",
-			SampleID:  sample.SampleID,
-			QAResults: qaResults,
-			Agg:       aggregateMetrics(qaResults),
-		})
-	}
-	return results
-}
-
-// aggregateMetrics computes overall and per-category metrics.
 func aggregateMetrics(qaResults []QAResult) AggMetrics {
 	type catAccum struct {
 		f1Sum        float64

@@ -85,7 +85,7 @@ func findSafeBoundary(history []providers.Message, targetIndex int) int {
 }
 
 // EstimateMessageTokens estimates the token count for a single message.
-// Delegates to the shared tokenizer package for consistency across agent and seahorse.
+// Delegates to the shared tokenizer package for consistency across agent components.
 func EstimateMessageTokens(msg providers.Message) int {
 	return tokenizer.EstimateMessageTokens(msg)
 }
