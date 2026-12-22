@@ -1159,6 +1159,47 @@ func (c *TelegramChannel) handleMessages(ctx context.Context, messages []*telego
 	c.chatIDs[platformID] = chatID
 	c.chatIDsMu.Unlock()
 
+	// In group chats, apply unified group trigger filtering BEFORE downloading
+	// any attachments so ignored messages incur zero media downloads.
+	isMentioned := false
+	if message.Chat.Type != "private" {
+		previewContent := ""
+		hasMedia := false
+		for _, msg := range messages {
+			if msg == nil {
+				continue
+			}
+			if msg.Text != "" {
+				if previewContent != "" {
+					previewContent += "\n"
+				}
+				previewContent += msg.Text
+			} else if msg.Caption != "" {
+				if previewContent != "" {
+					previewContent += "\n"
+				}
+				previewContent += msg.Caption
+			}
+			if len(msg.Photo) > 0 || msg.Voice != nil || msg.Audio != nil || msg.Document != nil || msg.Video != nil {
+				hasMedia = true
+			}
+		}
+		if previewContent == "" && !hasMedia {
+			return nil
+		}
+		if previewContent == "" {
+			previewContent = "[media only]"
+		}
+		isMentioned = c.isBotMentioned(message)
+		if isMentioned {
+			previewContent = c.stripBotMention(previewContent)
+		}
+		respond, _ := c.ShouldRespondInGroup(isMentioned, previewContent)
+		if !respond {
+			return nil
+		}
+	}
+
 	content := ""
 	mediaPaths := []string{}
 
@@ -1203,10 +1244,7 @@ func (c *TelegramChannel) handleMessages(ctx context.Context, messages []*telego
 		content = "[media only]"
 	}
 
-	// In group chats, apply unified group trigger filtering
-	isMentioned := false
 	if message.Chat.Type != "private" {
-		isMentioned = c.isBotMentioned(message)
 		if isMentioned {
 			content = c.stripBotMention(content)
 		}
