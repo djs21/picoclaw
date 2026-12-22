@@ -24,14 +24,14 @@ tool-removal procedure (reference commit `d3ba5737`, i2c/spi/serial prune).
   stores append-only per-session observations in `<session base>.notebook.jsonl` (deterministic
   12-hex ids, source `#N` refs, shared screening, coverage frontier); `pkg/agent` renders them
   together with the deterministic VCC summary, and `vcc_recall` resolves observation ids to
-  exact source entries. Existing `legacy`/`vcc`/`seahorse` behavior stays unchanged.
+  exact source entries. Existing `legacy`/`vcc` behavior stays unchanged.
 - `pkg/redact` centralizes secret masking (exact registered credentials via
   `SetSecrets`, including JSON-escaped forms, plus heuristic token/header/URL/assignment
   patterns replaced with `[FILTERED]`). `config.LoadConfig` refreshes registered
   credentials via `RegisterRedactedSecrets()`, and `pkg/logger/logger_3rd_party.go`
   delegates `maskSecrets` to `redact.Text`.
 - Single Go module (`go.mod` at repo root). Plain `go build ./...` fails without
-  `-tags goolm,stdjson`.
+  `-tags stdjson`.
 - Removing a tool is cross-cutting: tool package, registration, config fields
   and defaults, `config/config.example.json`, dashboard catalog and its tests,
   `workspace/skills/` docs, `docs/`, and any i18n reason codes.
@@ -39,9 +39,9 @@ tool-removal procedure (reference commit `d3ba5737`, i2c/spi/serial prune).
 ## Work Guidance
 
 ## Verification
-`go build -tags goolm,stdjson ./...`
-`go test -tags goolm,stdjson $(go list ./... | grep -v "github.com/sipeed/picoclaw/web/")`
-`go test -tags goolm,stdjson $(go list ./... | grep "picoclaw/web/")`
+`go build -tags stdjson ./...`
+`go test -tags stdjson $(go list ./... | grep -v "github.com/sipeed/picoclaw/web/")`
+`go test -tags stdjson $(go list ./... | grep "picoclaw/web/")`
 
 ## Child DOX Index
 - `pkg/agent/AGENTS.md` — agent core (lifecycle, pipelines, context, hooks, steering).

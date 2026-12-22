@@ -18,16 +18,14 @@ This repository uses sbeads for lightweight, dependency-aware local issue tracki
   means Go downloads the newer toolchain). Do not reintroduce
   `GOTOOLCHAIN=local` in the Makefile or scripts; that only produces
   `go.mod requires go >= ...` failures on distro Go packages.
-- **Build tags matter.** `make` targets pass `-tags goolm,stdjson`. Plain
-  `go build ./...` fails with `olm/olm.h: No such file or directory` because the
-  Matrix channel needs the pure-Go `goolm` build. Use the Makefile, or pass the
-  same tags explicitly.
+- **Build tags matter.** `make` targets pass `-tags stdjson`. Use the Makefile,
+  or pass `-tags stdjson` explicitly when running `go` commands.
 - **Core suite** (mirrors `make test`, web packages excluded on purpose):
 
   ```bash
-  go build -tags goolm,stdjson ./...
-  go test -tags goolm,stdjson $(go list ./... | grep -v "github.com/sipeed/picoclaw/web/")
-  go test -tags goolm,stdjson $(go list ./... | grep "picoclaw/web/")
+  go build -tags stdjson ./...
+  go test -tags stdjson $(go list ./... | grep -v "github.com/sipeed/picoclaw/web/")
+  go test -tags stdjson $(go list ./... | grep "picoclaw/web/")
   ```
 
 - **Frontend** lives in `web/frontend` and needs `pnpm install` before
@@ -188,7 +186,7 @@ Direct child AGENTS.md files:
 - `workflow/AGENTS.md` — orcflow policy, workflow phases, and order templates.
 
 Owned by root (not delegated to a child):
-- sbeads task tracking; build/test toolchain rules (Go toolchain, `-tags goolm,stdjson`);
+- sbeads task tracking; build/test toolchain rules (Go toolchain, `-tags stdjson`);
   top-level repo files (`go.mod`, `Makefile`, `README.md`, `ROADMAP.md`,
   `CONTRIBUTING.md`); `config/`, `docker/`, `assets/`, `examples/`,
   `integration/`, `.github/`, `.sbeads/`.

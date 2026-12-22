@@ -52,7 +52,7 @@ Parent: `pkg/AGENTS.md`.
 ## Work Guidance
 
 ## Verification
-`go test -tags goolm,stdjson ./pkg/tools/...`
+`go test -tags stdjson ./pkg/tools/...`
 
 ## Child DOX Index
 (none — `pkg/tools/fs`, `pkg/tools/integration`, `pkg/tools/shared` are owned

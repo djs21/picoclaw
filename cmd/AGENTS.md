@@ -12,7 +12,7 @@ standalone benchmark main package.
 Owned by root: `go.mod`, build tags, and the root-level build/test rules.
 
 ## Local Contracts
-- Build with `-tags goolm,stdjson` (per root AGENTS.md "Build and Test"). Plain
+- Build with `-tags stdjson` (per root AGENTS.md "Build and Test"). Plain
   `go build ./...` fails: `olm/olm.h: No such file or directory`.
 - Business logic lives in `pkg/`; `cmd/` entry points stay thin.
 - `cmd/picoclaw/internal/` packages are imported only within `cmd/picoclaw`.
@@ -21,8 +21,8 @@ Owned by root: `go.mod`, build tags, and the root-level build/test rules.
 Keep entry points minimal; do not put reusable library code under `cmd/`.
 
 ## Verification
-`go build -tags goolm,stdjson ./cmd/...`
-`go test -tags goolm,stdjson ./cmd/...`
+`go build -tags stdjson ./cmd/...`
+`go test -tags stdjson ./cmd/...`
 
 ## Child DOX Index
 - `cmd/picoclaw/internal/AGENTS.md` — internal packages of the picoclaw binary.

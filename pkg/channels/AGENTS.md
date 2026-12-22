@@ -1,10 +1,9 @@
 # Project Instructions
 
 ## Purpose
-Chat channel implementations: base interfaces, manager, registry, and per-channel
-packages (`matrix`, `irc`, `telegram`, `discord`, `slack`, `whatsapp`, `wechat`/
-`weixin`/`wecom`, `qq`, `line`, `feishu`, `dingtalk`, `mqtt`, `onebot`, `pico`,
-`vk`, `deltachat`, `maixcam`, `slack_webhook`, `teams_webhook`, `webhook`).
+Chat channel implementations: base interfaces, manager, registry, and the 4 active
+per-channel packages (`telegram`, `discord`, `whatsapp` bridge, `pico`). Removed
+channels remain restorable from git history.
 
 ## Ownership
 Parent: `pkg/AGENTS.md`.
@@ -18,7 +17,7 @@ Parent: `pkg/AGENTS.md`.
 ## Work Guidance
 
 ## Verification
-`go test -tags goolm,stdjson ./pkg/channels/...`
+`go test -tags stdjson ./pkg/channels/...`
 
 ## Child DOX Index
 (none)

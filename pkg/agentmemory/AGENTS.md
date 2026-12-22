@@ -35,7 +35,7 @@ Keep files under 400 LOC; prompt rendering and tool registration live in
 `pkg/agent` / `pkg/tools`, not here.
 
 ## Verification
-`go test -tags goolm,stdjson ./pkg/agentmemory/...`
+`go test -tags stdjson ./pkg/agentmemory/...`
 
 ## Child DOX Index
 (none)

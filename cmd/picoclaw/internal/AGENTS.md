@@ -16,8 +16,8 @@ Parent: `cmd/AGENTS.md`. Root owns `go.mod` and build tags.
 ## Work Guidance
 
 ## Verification
-`go build -tags goolm,stdjson ./cmd/picoclaw/...`
-`go test -tags goolm,stdjson ./cmd/picoclaw/...`
+`go build -tags stdjson ./cmd/picoclaw/...`
+`go test -tags stdjson ./cmd/picoclaw/...`
 
 ## Child DOX Index
 (none)

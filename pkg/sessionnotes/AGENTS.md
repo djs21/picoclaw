@@ -37,7 +37,7 @@ Provider calls and manager wiring live in `pkg/agent`; tool wiring lives in `pkg
 ## Work Guidance
 
 ## Verification
-`go test -tags goolm,stdjson ./pkg/sessionnotes/...`
+`go test -tags stdjson ./pkg/sessionnotes/...`
 
 ## Child DOX Index
 (none)

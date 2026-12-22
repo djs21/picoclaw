@@ -14,7 +14,7 @@ Parent: `web/AGENTS.md`. Root owns build tags.
 ## Work Guidance
 
 ## Verification
-`go test -tags goolm,stdjson ./web/backend/...`
+`go test -tags stdjson ./web/backend/...`
 
 ## Child DOX Index
 (none)

@@ -36,7 +36,7 @@ Parent: `pkg/AGENTS.md`.
 ## Work Guidance
 
 ## Verification
-`go test -tags goolm,stdjson ./pkg/agent/...`
+`go test -tags stdjson ./pkg/agent/...`
 
 ## Child DOX Index
 (none)

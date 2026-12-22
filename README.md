@@ -131,7 +131,7 @@
 
 🧠 **Curated workspace memory**: Long-term notes in `memory/MEMORY.md` and `USER.md` are bounded (`§`-delimited entries, defaults 2200/1375 runes) and edited through the built-in `memory` tool with batch `add`/`patch`/`remove`/`restore`, duplicate/budget/screening checks, backups, and an audit log. While enabled, `edit_file` is guarded on the managed memory paths. See [Curated Workspace Memory](docs/guides/configuration.md#curated-workspace-memory).
 
-📓 **Session notebook context**: Opt-in `agents.defaults.context_manager: "notebook"` composes deterministic VCC compaction with an append-only per-session observation ledger (deterministic 12-hex ids, source `#N` refs, coverage catch-up, and graceful observer failure), leaving `legacy`, `vcc`, and `seahorse` unchanged. `vcc_recall` resolves notebook observation ids to their exact source entries. See [Session Notebook](docs/guides/configuration.md#session-notebook-context_manager-notebook).
+📓 **Session notebook context**: Opt-in `agents.defaults.context_manager: "notebook"` composes deterministic VCC compaction with an append-only per-session observation ledger (deterministic 12-hex ids, source `#N` refs, coverage catch-up, and graceful observer failure), leaving `legacy` and `vcc` unchanged. `vcc_recall` resolves notebook observation ids to their exact source entries. See [Session Notebook](docs/guides/configuration.md#session-notebook-context_manager-notebook).
 
 _*Recent builds may use 10-20MB due to rapid PR merges. Resource optimization is planned. Boot speed comparison based on 0.8GHz single-core benchmarks (see table below)._
 
@@ -215,10 +215,10 @@ leaves `GOTOOLCHAIN` to the Go command, which downloads and uses the toolchain
 required by `go.mod`. To build against a specific (for example the newest)
 toolchain, run `make install GOTOOLCHAIN=go1.27.3`.
 
-All `make` build and test targets pass `-tags goolm,stdjson`. If you invoke `go`
-directly, pass the same tags: the Matrix channel needs the pure-Go `goolm`
-implementation, so a plain `go build ./...` stops at `olm/olm.h: No such file or
-directory`.
+All `make` build and test targets pass `-tags stdjson`. If you invoke `go`
+directly, pass the same tag. Active chat channels in this fork are `telegram`,
+`discord`, `whatsapp` (bridge), and `pico`; removed channels and `seahorse`
+remain restorable from git history.
 
 ```bash
 git clone https://github.com/djs21/picoclaw.git
