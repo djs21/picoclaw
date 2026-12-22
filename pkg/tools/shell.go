@@ -45,6 +45,7 @@ type ExecTool struct {
 	allowedPathPatterns []*regexp.Regexp
 	restrictToWorkspace bool
 	allowRemote         bool
+	maxOutputChars      int
 	sessionManager      *SessionManager
 }
 
@@ -194,8 +195,12 @@ func NewExecToolWithConfig(
 	}
 
 	var timeout time.Duration
+	var maxOutputChars int
 	if cfg != nil && cfg.Tools.Exec.TimeoutSeconds > 0 {
 		timeout = time.Duration(cfg.Tools.Exec.TimeoutSeconds) * time.Second
+	}
+	if cfg != nil && cfg.Tools.Exec.MaxOutputChars > 0 {
+		maxOutputChars = cfg.Tools.Exec.MaxOutputChars
 	}
 
 	return &ExecTool{
@@ -207,6 +212,7 @@ func NewExecToolWithConfig(
 		allowedPathPatterns: allowedPathPatterns,
 		restrictToWorkspace: restrict,
 		allowRemote:         allowRemote,
+		maxOutputChars:      maxOutputChars,
 		sessionManager:      getSessionManager(),
 	}, nil
 }
@@ -484,10 +490,7 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string) *ToolResult
 		output = "(no output)"
 	}
 
-	maxLen := 10000
-	if len(output) > maxLen {
-		output = output[:maxLen] + fmt.Sprintf("\n... (truncated, %d more chars)", len(output)-maxLen)
-	}
+	output = ApplyResultBudget(ctx, t.workingDir, output, t.maxOutputChars)
 
 	if err != nil {
 		return &ToolResult{

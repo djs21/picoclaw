@@ -240,9 +240,12 @@ func TestShellTool_OutputTruncation(t *testing.T) {
 
 	result := tool.Execute(ctx, args)
 
-	// Should have truncation message or be truncated
-	if len(result.ForLLM) > 15000 {
-		t.Errorf("Expected output to be truncated, got length: %d", len(result.ForLLM))
+	// Should have truncation notice and stay well below the raw 20000-byte output
+	if !strings.Contains(result.ForLLM, "[TRUNCATED:") {
+		t.Errorf("Expected truncation notice, got tail: %q", result.ForLLM[max(0, len(result.ForLLM)-200):])
+	}
+	if len(result.ForLLM) >= 20000 {
+		t.Errorf("Expected output to be truncated below 20000 bytes, got length: %d", len(result.ForLLM))
 	}
 }
 

@@ -274,8 +274,17 @@ type ReadFileTool struct {
 }
 
 type ReadFileLinesTool struct {
-	fs      fileSystem
-	maxSize int64
+	fs              fileSystem
+	maxSize         int64
+	defaultMaxLines int64
+}
+
+// WithDefaultMaxLines sets a default line cap applied when callers omit max_lines.
+func (t *ReadFileLinesTool) WithDefaultMaxLines(maxLines int) *ReadFileLinesTool {
+	if maxLines > 0 {
+		t.defaultMaxLines = int64(maxLines)
+	}
+	return t
 }
 
 func NewReadFileTool(
@@ -565,6 +574,8 @@ func (t *ReadFileLinesTool) Execute(ctx context.Context, args map[string]any) *T
 		if limit <= 0 {
 			return ErrorResult("max_lines, if provided, must be > 0")
 		}
+	} else if t.defaultMaxLines > 0 {
+		limit = t.defaultMaxLines
 	}
 
 	file, err := t.fs.Open(path)
