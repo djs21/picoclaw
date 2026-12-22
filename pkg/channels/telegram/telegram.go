@@ -556,6 +556,45 @@ func (c *TelegramChannel) DeleteMessage(ctx context.Context, chatID string, mess
 	})
 }
 
+const defaultProcessingReaction = "👀"
+
+// ReactToMessage implements channels.ReactionCapable.
+// It marks the incoming message with a processing reaction and returns an
+// idempotent undo function that clears the reaction once the reply is sent.
+func (c *TelegramChannel) ReactToMessage(ctx context.Context, chatID, messageID string) (func(), error) {
+	if c.bot == nil {
+		return nil, fmt.Errorf("telegram bot not initialized")
+	}
+	cid, _, err := parseTelegramChatID(chatID)
+	if err != nil {
+		return nil, err
+	}
+	mid, err := strconv.Atoi(messageID)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.bot.SetMessageReaction(ctx, &telego.SetMessageReactionParams{
+		ChatID:    tu.ID(cid),
+		MessageID: mid,
+		Reaction:  []telego.ReactionType{tu.ReactionEmoji(defaultProcessingReaction)},
+	}); err != nil {
+		return nil, err
+	}
+
+	var once sync.Once
+	undo := func() {
+		once.Do(func() {
+			clearCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = c.bot.SetMessageReaction(clearCtx, &telego.SetMessageReactionParams{
+				ChatID:    tu.ID(cid),
+				MessageID: mid,
+			})
+		})
+	}
+	return undo, nil
+}
+
 func outboundMessageIsToolFeedback(msg bus.OutboundMessage) bool {
 	if len(msg.Context.Raw) == 0 {
 		return false
