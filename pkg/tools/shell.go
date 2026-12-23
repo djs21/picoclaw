@@ -1281,6 +1281,20 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 			cwdPath = resolvedCwd
 		}
 
+		// Validate path containment against the workspace root (t.workingDir)
+		// rather than the persistent cwd subdirectory, while still resolving
+		// relative paths against cwdPath.
+		workspaceRoot := cwdPath
+		if t.workingDir != "" {
+			if absWS, wsErr := filepath.Abs(t.workingDir); wsErr == nil {
+				if resolvedWS, symErr := filepath.EvalSymlinks(absWS); symErr == nil {
+					workspaceRoot = resolvedWS
+				} else {
+					workspaceRoot = absWS
+				}
+			}
+		}
+
 		// Web URL schemes whose path components (starting with //) should be exempt
 		// from workspace sandbox checks. file: is intentionally excluded so that
 		// file:// URIs are still validated against the workspace boundary.
@@ -1375,7 +1389,7 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 				continue
 			}
 
-			rel, err := filepath.Rel(cwdPath, p)
+			rel, err := filepath.Rel(workspaceRoot, p)
 			if err != nil {
 				continue
 			}

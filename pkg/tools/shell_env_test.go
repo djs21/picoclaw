@@ -125,4 +125,15 @@ func TestExecTool_PersistentCwdAndMarkerStripped(t *testing.T) {
 	if strings.TrimSpace(res3.ForLLM) != subResolved {
 		t.Fatalf("after escape attempt, pwd = %q, want %q", strings.TrimSpace(res3.ForLLM), subResolved)
 	}
+
+	// While persistent cwd is inside a subdir, paths inside the workspace root
+	// must still be allowed by guardCommand.
+	wsResolved, err := filepath.EvalSymlinks(ws)
+	if err != nil {
+		wsResolved = ws
+	}
+	res4 := tool.Execute(ctx, map[string]any{"action": "run", "command": "ls " + wsResolved})
+	if res4.IsError {
+		t.Fatalf("step 4 (access workspace root from persistent subdir cwd) failed: %s", res4.ForLLM)
+	}
 }
