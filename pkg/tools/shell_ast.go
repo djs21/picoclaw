@@ -1,0 +1,409 @@
+package tools
+
+import (
+	"fmt"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"mvdan.cc/sh/v3/syntax"
+)
+
+// ExecRisk describes the AST-classified risk tier for a shell command.
+type ExecRisk uint8
+
+const (
+	RiskSafe ExecRisk = iota
+	RiskUnknown
+	RiskHighRisk
+	RiskBlocked
+)
+
+func (r ExecRisk) String() string {
+	switch r {
+	case RiskSafe:
+		return "safe"
+	case RiskUnknown:
+		return "unknown"
+	case RiskHighRisk:
+		return "high_risk"
+	case RiskBlocked:
+		return "blocked"
+	default:
+		return "unknown"
+	}
+}
+
+// ASTClassification summarizes the highest risk found in a parsed shell command
+// along with normalized word literals for downstream path validation.
+type ASTClassification struct {
+	Risk            ExecRisk
+	Reason          string
+	NormalizedWords []string
+}
+
+func (c *ASTClassification) raise(risk ExecRisk, reason string) {
+	if risk > c.Risk {
+		c.Risk = risk
+		c.Reason = reason
+	}
+}
+
+var safeASTExecutables = map[string]struct{}{
+	"ls":     {},
+	"cat":    {},
+	"head":   {},
+	"tail":   {},
+	"grep":   {},
+	"rg":     {},
+	"find":   {},
+	"wc":     {},
+	"stat":   {},
+	"pwd":    {},
+	"echo":   {},
+	"printf": {},
+	"date":   {},
+	"uname":  {},
+	"diff":   {},
+	"sort":   {},
+	"uniq":   {},
+	"cut":    {},
+	"tr":     {},
+	"jq":     {},
+	"true":   {},
+	"false":  {},
+	"test":   {},
+	"[":      {},
+	"[[":     {},
+	"cd":     {},
+	"which":  {},
+	"dirname": {},
+	"basename": {},
+	"realpath": {},
+	"readlink": {},
+	"python3": {},
+	"python":  {},
+	"node":    {},
+	"curl":    {},
+	"wget":    {},
+}
+
+var safeGoSubcommands = map[string]struct{}{
+	"build":   {},
+	"test":    {},
+	"vet":     {},
+	"list":    {},
+	"doc":     {},
+	"version": {},
+	"env":     {},
+	"fmt":     {},
+	"mod":     {},
+}
+
+var safeGitSubcommands = map[string]struct{}{
+	"status":    {},
+	"diff":      {},
+	"log":       {},
+	"show":      {},
+	"branch":    {},
+	"tag":       {},
+	"rev-parse": {},
+	"ls-files":  {},
+	"grep":      {},
+}
+
+var highRiskExecutables = map[string]struct{}{
+	"sudo":    {},
+	"su":      {},
+	"doas":    {},
+	"chmod":   {},
+	"chown":   {},
+	"chgrp":   {},
+	"kill":    {},
+	"pkill":   {},
+	"killall": {},
+	"ssh":     {},
+	"scp":     {},
+	"rsync":   {},
+	"apt":     {},
+	"apt-get": {},
+	"yum":     {},
+	"dnf":     {},
+	"pacman":  {},
+	"apk":     {},
+	"eval":    {},
+	"exec":    {},
+}
+
+var blockedExecutables = map[string]struct{}{
+	"shutdown": {},
+	"reboot":   {},
+	"poweroff": {},
+	"halt":     {},
+	"mkfs":     {},
+	"fdisk":    {},
+	"parted":   {},
+	"diskpart": {},
+}
+
+var shellInterpreters = map[string]struct{}{
+	"sh":   {},
+	"bash": {},
+	"zsh":  {},
+	"dash": {},
+	"ksh":  {},
+}
+
+// ClassifyShellCommandAST performs a single-parse AST walk of command using
+// mvdan.cc/sh/v3/syntax (Bash variant), normalizing common obfuscation tricks
+// and returning the highest risk tier encountered.
+func ClassifyShellCommandAST(command string) ASTClassification {
+	res := ASTClassification{Risk: RiskSafe}
+	trimmed := strings.TrimSpace(command)
+	if trimmed == "" {
+		return res
+	}
+
+	parser := syntax.NewParser(syntax.Variant(syntax.LangBash))
+	prog, err := parser.Parse(strings.NewReader(trimmed), "exec")
+	if err != nil {
+		return ASTClassification{
+			Risk:   RiskUnknown,
+			Reason: fmt.Sprintf("shell parse error: %v", err),
+		}
+	}
+
+	syntax.Walk(prog, func(node syntax.Node) bool {
+		switch n := node.(type) {
+		case *syntax.ParamExp:
+			if n.Param != nil && n.Param.Value == "IFS" {
+				res.raise(RiskHighRisk, "shell obfuscation detected ($IFS expansion)")
+			}
+		case *syntax.BinaryCmd:
+			if n.Op == syntax.Pipe || n.Op == syntax.PipeAll {
+				if isShellSink(n.Y) {
+					res.raise(RiskHighRisk, "pipe to shell interpreter detected")
+				}
+			}
+		case *syntax.CallExpr:
+			classifyCallExpr(n, &res)
+		}
+		return true
+	})
+
+	return res
+}
+
+func isShellSink(stmt *syntax.Stmt) bool {
+	if stmt == nil || stmt.Cmd == nil {
+		return false
+	}
+	call, ok := stmt.Cmd.(*syntax.CallExpr)
+	if !ok || len(call.Args) == 0 {
+		return false
+	}
+	name := filepath.Base(normalizeASTWord(call.Args[0]))
+	_, isShell := shellInterpreters[name]
+	return isShell
+}
+
+func classifyCallExpr(call *syntax.CallExpr, res *ASTClassification) {
+	if len(call.Args) == 0 {
+		return
+	}
+	words := make([]string, 0, len(call.Args))
+	for _, arg := range call.Args {
+		w := normalizeASTWord(arg)
+		words = append(words, w)
+		if w != "" {
+			res.NormalizedWords = append(res.NormalizedWords, w)
+		}
+	}
+
+	exeRaw := words[0]
+	if exeRaw == "" || strings.Contains(exeRaw, "$") {
+		res.raise(RiskUnknown, "dynamic command name")
+		return
+	}
+	exe := strings.ToLower(filepath.Base(exeRaw))
+	args := words[1:]
+
+	if _, ok := blockedExecutables[exe]; ok || strings.HasPrefix(exe, "mkfs.") {
+		res.raise(RiskBlocked, fmt.Sprintf("blocked command: %s", exe))
+		return
+	}
+	if exe == "rm" {
+		if hasRecursiveForceRm(args) {
+			res.raise(RiskBlocked, "blocked command: recursive force rm")
+			return
+		}
+		res.raise(RiskUnknown, "file deletion command: rm")
+		return
+	}
+	if exe == "dd" {
+		for _, a := range args {
+			if strings.HasPrefix(strings.ToLower(a), "if=") {
+				res.raise(RiskBlocked, "blocked command: dd if=")
+				return
+			}
+		}
+		res.raise(RiskHighRisk, "low-level disk utility: dd")
+		return
+	}
+	if _, ok := highRiskExecutables[exe]; ok {
+		res.raise(RiskHighRisk, fmt.Sprintf("high-risk command: %s", exe))
+		return
+	}
+	if exe == "go" {
+		if len(args) > 0 {
+			if _, ok := safeGoSubcommands[args[0]]; ok {
+				return
+			}
+		}
+		res.raise(RiskUnknown, "unknown go subcommand")
+		return
+	}
+	if exe == "git" {
+		if len(args) > 0 {
+			sub := args[0]
+			if sub == "push" || sub == "reset" || sub == "clean" {
+				res.raise(RiskHighRisk, fmt.Sprintf("high-risk git command: git %s", sub))
+				return
+			}
+			if _, ok := safeGitSubcommands[sub]; ok {
+				return
+			}
+		}
+		res.raise(RiskUnknown, "unknown git subcommand")
+		return
+	}
+	if _, ok := safeASTExecutables[exe]; ok {
+		return
+	}
+
+	res.raise(RiskUnknown, fmt.Sprintf("unclassified command: %s", exe))
+}
+
+func hasRecursiveForceRm(args []string) bool {
+	hasR := false
+	hasF := false
+	for _, a := range args {
+		if a == "--recursive" {
+			hasR = true
+			continue
+		}
+		if a == "--force" {
+			hasF = true
+			continue
+		}
+		if strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--") {
+			for _, ch := range a[1:] {
+				if ch == 'r' || ch == 'R' {
+					hasR = true
+				}
+				if ch == 'f' {
+					hasF = true
+				}
+			}
+		}
+	}
+	return hasR && hasF
+}
+
+func normalizeASTWord(w *syntax.Word) string {
+	if w == nil {
+		return ""
+	}
+	var sb strings.Builder
+	for _, part := range w.Parts {
+		appendNormalizedPart(&sb, part)
+	}
+	return sb.String()
+}
+
+func appendNormalizedPart(sb *strings.Builder, part syntax.WordPart) {
+	switch p := part.(type) {
+	case *syntax.Lit:
+		sb.WriteString(stripBackslashEscapes(p.Value))
+	case *syntax.SglQuoted:
+		if p.Dollar {
+			sb.WriteString(decodeANSICString(p.Value))
+		} else {
+			sb.WriteString(p.Value)
+		}
+	case *syntax.DblQuoted:
+		for _, inner := range p.Parts {
+			appendNormalizedPart(sb, inner)
+		}
+	case *syntax.ParamExp:
+		if p.Param != nil {
+			sb.WriteByte('$')
+			sb.WriteString(p.Param.Value)
+		}
+	}
+}
+
+func stripBackslashEscapes(s string) string {
+	if !strings.ContainsRune(s, '\\') {
+		return s
+	}
+	var sb strings.Builder
+	sb.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+1 < len(s) {
+			i++
+		}
+		sb.WriteByte(s[i])
+	}
+	return sb.String()
+}
+
+func decodeANSICString(s string) string {
+	if !strings.ContainsRune(s, '\\') {
+		return s
+	}
+	var sb strings.Builder
+	sb.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] != '\\' || i+1 >= len(s) {
+			sb.WriteByte(s[i])
+			continue
+		}
+		i++
+		switch s[i] {
+		case 'n':
+			sb.WriteByte('\n')
+		case 'r':
+			sb.WriteByte('\r')
+		case 't':
+			sb.WriteByte('\t')
+		case '\\':
+			sb.WriteByte('\\')
+		case '\'':
+			sb.WriteByte('\'')
+		case 'x':
+			if i+2 < len(s) {
+				if v, err := strconv.ParseUint(s[i+1:i+3], 16, 8); err == nil {
+					sb.WriteByte(byte(v))
+					i += 2
+					continue
+				}
+			}
+			sb.WriteByte('x')
+		case '0', '1', '2', '3', '4', '5', '6', '7':
+			end := i + 1
+			for end < len(s) && end < i+3 && s[end] >= '0' && s[end] <= '7' {
+				end++
+			}
+			if v, err := strconv.ParseUint(s[i:end], 8, 8); err == nil {
+				sb.WriteByte(byte(v))
+				i = end - 1
+				continue
+			}
+			sb.WriteByte(s[i])
+		default:
+			sb.WriteByte(s[i])
+		}
+	}
+	return sb.String()
+}
