@@ -5,6 +5,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/commands"
+	"github.com/sipeed/picoclaw/pkg/tools"
 )
 
 // TypingCapable — channels that can show a typing/thinking indicator.
@@ -78,4 +79,10 @@ type PlaceholderRecorder interface {
 // Channels that do not support platform-level command menus can ignore it.
 type CommandRegistrarCapable interface {
 	RegisterCommands(ctx context.Context, defs []commands.Definition) error
+}
+
+// ApprovalCapable is implemented by interactive channels that can prompt the
+// user to approve or deny an exec command (e.g. Telegram inline buttons).
+type ApprovalCapable interface {
+	RequestExecApproval(ctx context.Context, req tools.ExecApprovalRequest) (bool, error)
 }

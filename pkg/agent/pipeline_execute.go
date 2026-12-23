@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/constants"
 	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
 	"github.com/sipeed/picoclaw/pkg/logger"
@@ -568,6 +569,19 @@ toolLoop:
 			ts.opts.Dispatch.SessionScope,
 		)
 		execCtx = tools.WithToolContextWindow(execCtx, ts.agent.ContextWindow)
+		if al != nil && al.channelManager != nil {
+			if ch, ok := al.channelManager.GetChannel(ts.channel); ok {
+				if ac, ok := ch.(channels.ApprovalCapable); ok {
+					senderID := ts.opts.Dispatch.SenderID()
+					execCtx = tools.WithExecApprovalRequester(execCtx, func(ctx context.Context, req tools.ExecApprovalRequest) (bool, error) {
+						if req.SenderID == "" {
+							req.SenderID = senderID
+						}
+						return ac.RequestExecApproval(ctx, req)
+					})
+				}
+			}
+		}
 		toolResult := ts.agent.Tools.ExecuteWithContext(
 			execCtx,
 			toolName,
