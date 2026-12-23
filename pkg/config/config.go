@@ -990,13 +990,41 @@ type CronToolsConfig struct {
 }
 
 type ExecConfig struct {
-	ToolConfig          `         envPrefix:"PICOCLAW_TOOLS_EXEC_"`
-	EnableDenyPatterns  bool     `                                 json:"enable_deny_patterns"  env:"PICOCLAW_TOOLS_EXEC_ENABLE_DENY_PATTERNS"`
-	AllowRemote         bool     `                                 json:"allow_remote"          env:"PICOCLAW_TOOLS_EXEC_ALLOW_REMOTE"`
-	CustomDenyPatterns  []string `                                 json:"custom_deny_patterns"  env:"PICOCLAW_TOOLS_EXEC_CUSTOM_DENY_PATTERNS"`
-	CustomAllowPatterns []string `                                 json:"custom_allow_patterns" env:"PICOCLAW_TOOLS_EXEC_CUSTOM_ALLOW_PATTERNS"`
-	TimeoutSeconds      int      `                                 json:"timeout_seconds"       env:"PICOCLAW_TOOLS_EXEC_TIMEOUT_SECONDS"`  // 0 means use default (60s)
-	MaxOutputChars      int      `                                 json:"max_output_chars"      env:"PICOCLAW_TOOLS_EXEC_MAX_OUTPUT_CHARS"` // 0 means use dynamic model-aware budget
+	ToolConfig             `         envPrefix:"PICOCLAW_TOOLS_EXEC_"`
+	EnableDenyPatterns     bool     `                                 json:"enable_deny_patterns"     env:"PICOCLAW_TOOLS_EXEC_ENABLE_DENY_PATTERNS"`
+	AllowRemote            bool     `                                 json:"allow_remote"             env:"PICOCLAW_TOOLS_EXEC_ALLOW_REMOTE"`
+	CustomDenyPatterns     []string `                                 json:"custom_deny_patterns"     env:"PICOCLAW_TOOLS_EXEC_CUSTOM_DENY_PATTERNS"`
+	CustomAllowPatterns    []string `                                 json:"custom_allow_patterns"    env:"PICOCLAW_TOOLS_EXEC_CUSTOM_ALLOW_PATTERNS"`
+	TimeoutSeconds         int      `                                 json:"timeout_seconds"          env:"PICOCLAW_TOOLS_EXEC_TIMEOUT_SECONDS"`          // 0 means use default (60s)
+	MaxOutputChars         int      `                                 json:"max_output_chars"         env:"PICOCLAW_TOOLS_EXEC_MAX_OUTPUT_CHARS"`         // 0 means use dynamic model-aware budget
+	UnknownCommandPolicy   string   `                                 json:"unknown_command_policy"   env:"PICOCLAW_TOOLS_EXEC_UNKNOWN_COMMAND_POLICY"`   // "block" (default), "ask", or "allow"
+	ApprovalTimeoutSeconds int      `                                 json:"approval_timeout_seconds" env:"PICOCLAW_TOOLS_EXEC_APPROVAL_TIMEOUT_SECONDS"` // 0 means default (60s), clamped [10, 300]
+}
+
+// EffectiveUnknownCommandPolicy returns normalized policy ("block", "ask", or "allow").
+func (c ExecConfig) EffectiveUnknownCommandPolicy() string {
+	switch strings.ToLower(strings.TrimSpace(c.UnknownCommandPolicy)) {
+	case "ask":
+		return "ask"
+	case "allow":
+		return "allow"
+	default:
+		return "block"
+	}
+}
+
+// EffectiveApprovalTimeoutSeconds returns timeout clamped to [10, 300] (default 60).
+func (c ExecConfig) EffectiveApprovalTimeoutSeconds() int {
+	if c.ApprovalTimeoutSeconds <= 0 {
+		return 60
+	}
+	if c.ApprovalTimeoutSeconds < 10 {
+		return 10
+	}
+	if c.ApprovalTimeoutSeconds > 300 {
+		return 300
+	}
+	return c.ApprovalTimeoutSeconds
 }
 
 type SkillsToolsConfig struct {

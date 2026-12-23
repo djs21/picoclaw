@@ -43,12 +43,14 @@ type ExecTool struct {
 	allowPatterns       []*regexp.Regexp
 	customAllowPatterns []*regexp.Regexp
 	allowedPathPatterns []*regexp.Regexp
-	restrictToWorkspace bool
-	allowRemote         bool
-	maxOutputChars      int
-	sessionManager      *SessionManager
-	sessionCwdMu        sync.RWMutex
-	sessionCwds         map[string]string
+	restrictToWorkspace    bool
+	allowRemote            bool
+	maxOutputChars         int
+	unknownCommandPolicy   string
+	approvalTimeout        time.Duration
+	sessionManager         *SessionManager
+	sessionCwdMu           sync.RWMutex
+	sessionCwds            map[string]string
 }
 
 var (
@@ -198,24 +200,32 @@ func NewExecToolWithConfig(
 
 	var timeout time.Duration
 	var maxOutputChars int
+	unknownPolicy := "block"
+	approvalTimeout := 60 * time.Second
 	if cfg != nil && cfg.Tools.Exec.TimeoutSeconds > 0 {
 		timeout = time.Duration(cfg.Tools.Exec.TimeoutSeconds) * time.Second
 	}
 	if cfg != nil && cfg.Tools.Exec.MaxOutputChars > 0 {
 		maxOutputChars = cfg.Tools.Exec.MaxOutputChars
 	}
+	if cfg != nil {
+		unknownPolicy = cfg.Tools.Exec.EffectiveUnknownCommandPolicy()
+		approvalTimeout = time.Duration(cfg.Tools.Exec.EffectiveApprovalTimeoutSeconds()) * time.Second
+	}
 
 	return &ExecTool{
-		workingDir:          workingDir,
-		timeout:             timeout,
-		denyPatterns:        denyPatterns,
-		allowPatterns:       nil,
-		customAllowPatterns: customAllowPatterns,
-		allowedPathPatterns: allowedPathPatterns,
-		restrictToWorkspace: restrict,
-		allowRemote:         allowRemote,
-		maxOutputChars:      maxOutputChars,
-		sessionManager:      getSessionManager(),
+		workingDir:           workingDir,
+		timeout:              timeout,
+		denyPatterns:         denyPatterns,
+		allowPatterns:        nil,
+		customAllowPatterns:  customAllowPatterns,
+		allowedPathPatterns:  allowedPathPatterns,
+		restrictToWorkspace:  restrict,
+		allowRemote:          allowRemote,
+		maxOutputChars:       maxOutputChars,
+		unknownCommandPolicy: unknownPolicy,
+		approvalTimeout:      approvalTimeout,
+		sessionManager:       getSessionManager(),
 	}, nil
 }
 
@@ -367,6 +377,40 @@ func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolRes
 		return ErrorResult(guardError)
 	}
 
+	// Evaluate AST risk classification when unknown_command_policy is configured
+	// to "ask" (default "block" relies on guardCommand above for compatibility).
+	if t.unknownCommandPolicy == "ask" {
+		astRes := ClassifyShellCommandAST(command)
+		switch astRes.Risk {
+		case RiskBlocked:
+			return ErrorResult(fmt.Sprintf("Command blocked by safety guard (%s)", astRes.Reason))
+		case RiskUnknown, RiskHighRisk:
+			if !t.matchesCustomAllow(command) {
+				requester := ExecApprovalRequesterFromContext(ctx)
+				if requester == nil {
+					return ErrorResult(fmt.Sprintf("Command requires approval (%s: %s), but no interactive channel is available", astRes.Risk, astRes.Reason))
+				}
+				approved, err := requester(ctx, ExecApprovalRequest{
+					SessionKey: ToolSessionKey(ctx),
+					ChatID:     ToolChatID(ctx),
+					Command:    command,
+					Risk:       astRes.Risk.String(),
+					Reason:     astRes.Reason,
+					Timeout:    t.approvalTimeout,
+				})
+				if err != nil {
+					if errors.Is(err, ErrApprovalTimedOut) {
+						return ErrorResult("exec approval timed out")
+					}
+					return ErrorResult(fmt.Sprintf("exec approval denied: %v", err))
+				}
+				if !approved {
+					return ErrorResult("exec approval denied by user")
+				}
+			}
+		}
+	}
+
 	// Re-resolve symlinks immediately before execution to shrink the TOCTOU window
 	// between validation and cmd.Dir assignment.
 	if t.restrictToWorkspace && t.workingDir != "" && cwd != t.workingDir {
@@ -395,6 +439,15 @@ func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolRes
 	}
 
 	return t.runSync(ctx, command, cwd, !explicitCwd)
+}
+
+func (t *ExecTool) matchesCustomAllow(command string) bool {
+	for _, re := range t.customAllowPatterns {
+		if re.MatchString(command) {
+			return true
+		}
+	}
+	return false
 }
 
 func (t *ExecTool) getSessionCwd(sessionKey string) string {
