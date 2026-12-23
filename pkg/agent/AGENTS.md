@@ -35,6 +35,9 @@ Parent: `pkg/AGENTS.md`.
 - Tool execution (`pipeline_execute.go`) attaches the active model context window via
   `tools.WithToolContextWindow`, and LLM completion (`pipeline_llm.go`) appends turn
   token usage to `pkg/usage` (`state/usage.jsonl`) alongside `TokenBudgetTracker`.
+- Per-turn loop detection (`tool_loop.go`) uses a bounded 16-call sliding window
+  (warn at 3, stop at 5 repeats) and tracks policy/safety/approval denials (stop at 4
+  consecutive or 6 total in window).
 
 ## Work Guidance
 

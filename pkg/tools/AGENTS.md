@@ -57,6 +57,12 @@ Parent: `pkg/AGENTS.md`.
   CSI/OSC escapes, appends non-error `exitNote` hints for `grep`/`rg`/`diff`/`test`/`[`
   exit code `1`, sanitizes child env via an allowlist omitting secret-named vars, and
   persists per-session `cwd` on Unix via a stripped `pwd -P` marker (workspace-checked).
+- Shell AST risk classifier & approval (`pkg/tools/shell_ast.go`, `pkg/tools/exec_approval.go`):
+  uses pure-Go `mvdan.cc/sh/v3 v3.15.0` to classify commands (`RiskSafe`/`RiskUnknown`/
+  `RiskHighRisk`/`RiskBlocked`) and normalize ANSI-C quotes, backslash escapes, and `$IFS`.
+  `tools.exec.unknown_command_policy` defaults to `"block"`; `"ask"` requests interactive
+  approval via `ApprovalRequester` with sender verification and `[10, 300]`s timeout,
+  failing closed when no interactive channel is available.
 
 ## Work Guidance
 

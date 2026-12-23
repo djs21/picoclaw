@@ -15,6 +15,9 @@ Parent: `pkg/AGENTS.md`.
 - Channel docs live under `docs/channels/`.
 - Telegram `handleMessages` evaluates bot mention and `ShouldRespondInGroup` rules
   before downloading message or quoted-reply attachments in non-private chats.
+- Optional `ApprovalCapable` interface (`pkg/channels/interfaces.go`) is implemented on
+  `TelegramChannel` (`pkg/channels/telegram/approval.go`) with redacted inline
+  **Approve / Deny** callback buttons (`exec_ok:<id>` / `exec_no:<id>`).
 
 ## Work Guidance
 

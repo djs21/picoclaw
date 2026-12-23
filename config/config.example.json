@@ -260,7 +260,9 @@
       "enable_deny_patterns": true,
       "custom_deny_patterns": null,
       "custom_allow_patterns": null,
-      "max_output_chars": 0
+      "max_output_chars": 0,
+      "unknown_command_policy": "block",
+      "approval_timeout_seconds": 60
     },
     "skills": {
       "enabled": true,
