@@ -17,24 +17,50 @@ const (
 )
 
 const (
+	toolLoopWindowSize       = 16
 	exactRepeatWarnThreshold = 3
 	exactRepeatStopThreshold = 5
 	safetyBlockStopThreshold = 4
+	windowDenialStopThreshold = 6
 	safetyBlockMarker        = "Command blocked by safety guard"
 )
 
-// toolLoopDetector tracks per-turn repeated tool calls and consecutive
-// safety-guard blocks so the agent exits cleanly instead of burning through
-// max_tool_iterations.
+var denialMarkers = []string{
+	safetyBlockMarker,
+	"exec approval denied",
+	"exec approval timed out",
+	"requires approval",
+}
+
+type loopWindowEntry struct {
+	sig    string
+	denied bool
+}
+
+func isDenialResult(isError bool, result string) bool {
+	if !isError {
+		return false
+	}
+	for _, marker := range denialMarkers {
+		if strings.Contains(result, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// toolLoopDetector tracks per-turn repeated tool calls and safety/policy/approval
+// denials inside a bounded sliding window so the agent exits cleanly instead of
+// burning through max_tool_iterations.
 type toolLoopDetector struct {
-	repeatCounts      map[string]int
+	window            []loopWindowEntry
 	safetyBlockStreak int
 	lastBlockedTool   string
 }
 
 func newToolLoopDetector() *toolLoopDetector {
 	return &toolLoopDetector{
-		repeatCounts: make(map[string]int),
+		window: make([]loopWindowEntry, 0, toolLoopWindowSize),
 	}
 }
 
@@ -57,11 +83,15 @@ func (d *toolLoopDetector) Record(toolName string, args map[string]any, isError 
 	if d == nil {
 		return loopActionNone, ""
 	}
-	if d.repeatCounts == nil {
-		d.repeatCounts = make(map[string]int)
+
+	denied := isDenialResult(isError, result)
+	sig := toolCallSignature(toolName, args)
+	d.window = append(d.window, loopWindowEntry{sig: sig, denied: denied})
+	if len(d.window) > toolLoopWindowSize {
+		d.window = d.window[len(d.window)-toolLoopWindowSize:]
 	}
 
-	if isError && strings.Contains(result, safetyBlockMarker) {
+	if denied {
 		if d.lastBlockedTool == toolName {
 			d.safetyBlockStreak++
 		} else {
@@ -70,7 +100,7 @@ func (d *toolLoopDetector) Record(toolName string, args map[string]any, isError 
 		}
 		if d.safetyBlockStreak >= safetyBlockStopThreshold {
 			return loopActionStop, fmt.Sprintf(
-				"Stopped turn: %q was blocked by the safety guard %d consecutive times. "+
+				"Stopped turn: %q was blocked/denied by the safety guard or policy %d consecutive times. "+
 					"Check the offending path/command against restrict_to_workspace, allow_read_paths, "+
 					"allow_write_paths, or deny patterns before retrying.",
 				toolName,
@@ -82,23 +112,39 @@ func (d *toolLoopDetector) Record(toolName string, args map[string]any, isError 
 		d.lastBlockedTool = ""
 	}
 
-	sig := toolCallSignature(toolName, args)
-	d.repeatCounts[sig]++
-	count := d.repeatCounts[sig]
+	repeatCount := 0
+	denialCount := 0
+	for _, entry := range d.window {
+		if entry.sig == sig {
+			repeatCount++
+		}
+		if entry.denied {
+			denialCount++
+		}
+	}
 
-	if count >= exactRepeatStopThreshold {
+	if denialCount >= windowDenialStopThreshold {
 		return loopActionStop, fmt.Sprintf(
-			"Stopped turn due to tool loop: %q was called %d times with identical arguments without completing.",
-			toolName,
-			count,
+			"Stopped turn: %d tool calls were denied/blocked within the last %d calls. "+
+				"Stop retrying denied operations and report the blocker to the user.",
+			denialCount,
+			toolLoopWindowSize,
 		)
 	}
-	if count >= exactRepeatWarnThreshold {
+	if repeatCount >= exactRepeatStopThreshold {
+		return loopActionStop, fmt.Sprintf(
+			"Stopped turn due to tool loop: %q was called %d times with identical arguments within the last %d calls.",
+			toolName,
+			repeatCount,
+			toolLoopWindowSize,
+		)
+	}
+	if repeatCount >= exactRepeatWarnThreshold {
 		return loopActionWarn, fmt.Sprintf(
 			"[Loop warning] %q has been called %d times with identical arguments (repeated). "+
 				"Change your approach or summarize the blocker instead of retrying the same call.",
 			toolName,
-			count,
+			repeatCount,
 		)
 	}
 	return loopActionNone, ""
