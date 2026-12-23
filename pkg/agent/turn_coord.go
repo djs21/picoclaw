@@ -272,6 +272,14 @@ func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipel
 
 	if finalContent == "" {
 		if ts.currentIteration() >= ts.agent.MaxIterations && ts.agent.MaxIterations > 0 {
+			logger.WarnCF("agent", "Reached max_tool_iterations without final response", map[string]any{
+				"agent_id":       ts.agent.ID,
+				"channel":        ts.channel,
+				"chat_id":        ts.chatID,
+				"session_key":    ts.sessionKey,
+				"iteration":      ts.currentIteration(),
+				"max_iterations": ts.agent.MaxIterations,
+			})
 			finalContent = toolLimitResponse
 		} else {
 			finalContent = ts.opts.DefaultResponse
