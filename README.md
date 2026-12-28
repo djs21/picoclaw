@@ -32,7 +32,7 @@
 > **Downstream fork:** This repository is a heavily customized downstream fork of
 > [Sipeed PicoClaw](https://github.com/sipeed/picoclaw). It keeps the upstream core and adds
 > fork-specific features such as curated workspace memory and the opt-in session notebook
-> context manager. Fork releases use their own version line, currently **v0.7.0.1**. Upstream
+> context manager. Fork releases use their own version line, currently **v0.8.1**. Upstream
 > website, download, and documentation links below refer to upstream PicoClaw; use this
 > README and the local `docs/` tree for this fork's behavior.
 
@@ -61,6 +61,14 @@
 > * **NOTE:** PicoClaw has recently merged many PRs. Recent builds may use 10-20MB RAM. Resource optimization is planned after feature stabilization.
 
 ## 📢 News
+
+2026-12-28 🚀 **v0.8.1 Released!** Hardened deletion classification and upgraded Telegram exec approvals: raised non-recursive `rm`, `rmdir`, `unlink`, and `shred` to `RiskHighRisk` (`rm -rf` stays `RiskBlocked`), upgraded Telegram approval prompts to HTML monospace cards with risk badges and `./` workspace prefix shortening, and added optional in-memory TTL `Allow` grants for `RiskUnknown` only (`tools.exec.approval_always_scope`: `"command"`/`"session"`, `tools.exec.approval_always_ttl_minutes`: default `60`).
+
+2026-12-23 🚀 **v0.8.0 Released!** AST-based `exec` safety & interactive approvals (ported from `afjcjsbx/picoclaw`): added pure-Go `mvdan.cc/sh/v3 v3.15.0` single-parse shell AST risk classifier with ANSI-C quote / backslash escape / `$IFS` normalization, `tools.exec.unknown_command_policy` (`"block"` default, `"ask"`, `"allow"`) and `approval_timeout_seconds`, Telegram inline **Approve / Deny** buttons (`ApprovalCapable`, sender-verified, redacted via `pkg/redact.Text`), and upgraded `toolLoopDetector` to a 16-call sliding window with denial tracking.
+
+2026-12-23 🚀 **v0.7.2 Released!** Bugfix & observability: validated `guardCommand` paths against the workspace root (`t.workingDir`) instead of persistent `cwd` subdirectories, and logged a structured warning when a turn reaches `max_tool_iterations`.
+
+2026-12-23 🚀 **v0.7.1 Released!** Lean context, `exec` UX, Telegram pre-filter, and usage observability: added model-aware inline tool-result budgets with `<workspace>/.artifacts/` spill and head+tail truncation (`tools.exec.max_output_chars`, `tools.read_file.max_lines`), foreground `exec` ANSI stripping, non-error `exitNote` hints (`grep`/`rg`/`diff`/`test`/`[` exit `1`), allowlisted child env, persistent Unix `cwd` via `pwd -P` marker, Telegram group trigger filtering *before* downloading attachments, and append-only `pkg/usage` ledger (`state/usage.jsonl`) with chat `/usage` (`/cost`) and `picoclaw usage --days` CLI.
 
 2026-12-22 🚀 **v0.7.0.1 Released!** Bugfix: trimmed trailing shell punctuation (`;`, `,`, `)`, `]`, `}`, `|`, `&`, `<`, `>`) before workspace/safe-path validation in `ExecTool.guardCommand` so `2>/dev/null; ...` is no longer falsely rejected as `/dev/null;`.
 

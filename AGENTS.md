@@ -69,7 +69,19 @@ describe.
     `edit_file` managed-path guard;
   - opt-in `"notebook"` context manager: `pkg/sessionnotes`,
     `pkg/agent/context_notebook.go`, `pkg/agent/notebook_observer.go`, sidecar
-    `<session base>.notebook.jsonl`, and `vcc_recall` observation-id lookup.
+    `<session base>.notebook.jsonl`, and `vcc_recall` observation-id lookup;
+  - lean context & `exec` UX: `pkg/tools/result_budget.go` (`<workspace>/.artifacts/`
+    spill, `tools.exec.max_output_chars`, `tools.read_file.max_lines`),
+    `pkg/tools/shell_env.go` (ANSI strip, `exitNote`, sanitized env, persistent
+    Unix `cwd`), and Telegram group trigger pre-filter before attachment download;
+  - append-only usage ledger: `pkg/usage` (`state/usage.jsonl`), chat `/usage`
+    (`/cost`), and `picoclaw usage --days` CLI;
+  - AST `exec` security & approval: `pkg/tools/shell_ast.go` (`mvdan.cc/sh/v3 v3.15.0`,
+    `rm`/`rmdir`/`unlink`/`shred` as `RiskHighRisk`), `pkg/tools/exec_approval.go`
+    (`tools.exec.unknown_command_policy`, `approval_timeout_seconds`,
+    `approval_always_scope`, `approval_always_ttl_minutes`), Telegram HTML
+    inline approval card (`pkg/channels/telegram/approval.go`), and 16-call
+    sliding-window denial detector (`pkg/agent/tool_loop.go`).
 - Upstream website and docs links are upstream references only; local `docs/` and
   package AGENTS files are authoritative for fork behavior.
 
