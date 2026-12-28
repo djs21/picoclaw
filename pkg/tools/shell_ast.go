@@ -133,6 +133,9 @@ var highRiskExecutables = map[string]struct{}{
 	"apk":     {},
 	"eval":    {},
 	"exec":    {},
+	"rmdir":   {},
+	"unlink":  {},
+	"shred":   {},
 }
 
 var blockedExecutables = map[string]struct{}{
@@ -237,7 +240,7 @@ func classifyCallExpr(call *syntax.CallExpr, res *ASTClassification) {
 			res.raise(RiskBlocked, "blocked command: recursive force rm")
 			return
 		}
-		res.raise(RiskUnknown, "file deletion command: rm")
+		res.raise(RiskHighRisk, "file deletion command: rm")
 		return
 	}
 	if exe == "dd" {

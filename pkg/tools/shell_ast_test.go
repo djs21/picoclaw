@@ -60,6 +60,26 @@ func TestClassifyShellCommandAST(t *testing.T) {
 			wantRisk: RiskBlocked,
 		},
 		{
+			name:     "rm single file is high risk",
+			command:  "rm old.txt",
+			wantRisk: RiskHighRisk,
+		},
+		{
+			name:     "rmdir is high risk",
+			command:  "rmdir empty-dir",
+			wantRisk: RiskHighRisk,
+		},
+		{
+			name:     "unlink is high risk",
+			command:  "unlink temp.link",
+			wantRisk: RiskHighRisk,
+		},
+		{
+			name:     "shred is high risk",
+			command:  "shred secret.txt",
+			wantRisk: RiskHighRisk,
+		},
+		{
 			name:     "dd if= is blocked",
 			command:  "dd if=/dev/zero of=/dev/sda",
 			wantRisk: RiskBlocked,
