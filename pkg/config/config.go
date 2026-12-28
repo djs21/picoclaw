@@ -997,8 +997,31 @@ type ExecConfig struct {
 	CustomAllowPatterns    []string `                                 json:"custom_allow_patterns"    env:"PICOCLAW_TOOLS_EXEC_CUSTOM_ALLOW_PATTERNS"`
 	TimeoutSeconds         int      `                                 json:"timeout_seconds"          env:"PICOCLAW_TOOLS_EXEC_TIMEOUT_SECONDS"`          // 0 means use default (60s)
 	MaxOutputChars         int      `                                 json:"max_output_chars"         env:"PICOCLAW_TOOLS_EXEC_MAX_OUTPUT_CHARS"`         // 0 means use dynamic model-aware budget
-	UnknownCommandPolicy   string   `                                 json:"unknown_command_policy"   env:"PICOCLAW_TOOLS_EXEC_UNKNOWN_COMMAND_POLICY"`   // "block" (default), "ask", or "allow"
-	ApprovalTimeoutSeconds int      `                                 json:"approval_timeout_seconds" env:"PICOCLAW_TOOLS_EXEC_APPROVAL_TIMEOUT_SECONDS"` // 0 means default (60s), clamped [10, 300]
+	UnknownCommandPolicy     string   `                                 json:"unknown_command_policy"      env:"PICOCLAW_TOOLS_EXEC_UNKNOWN_COMMAND_POLICY"`      // "block" (default), "ask", or "allow"
+	ApprovalTimeoutSeconds   int      `                                 json:"approval_timeout_seconds"    env:"PICOCLAW_TOOLS_EXEC_APPROVAL_TIMEOUT_SECONDS"`    // 0 means default (60s), clamped [10, 300]
+	ApprovalAlwaysScope      string   `                                 json:"approval_always_scope"       env:"PICOCLAW_TOOLS_EXEC_APPROVAL_ALWAYS_SCOPE"`       // "command" (default) or "session"
+	ApprovalAlwaysTTLMinutes int      `                                 json:"approval_always_ttl_minutes" env:"PICOCLAW_TOOLS_EXEC_APPROVAL_ALWAYS_TTL_MINUTES"` // 0 means default (60m), clamped [1, 1440]
+}
+
+// EffectiveApprovalAlwaysScope returns normalized scope ("command" or "session").
+func (c ExecConfig) EffectiveApprovalAlwaysScope() string {
+	switch strings.ToLower(strings.TrimSpace(c.ApprovalAlwaysScope)) {
+	case "session":
+		return "session"
+	default:
+		return "command"
+	}
+}
+
+// EffectiveApprovalAlwaysTTLMinutes returns TTL in minutes clamped to [1, 1440] (default 60).
+func (c ExecConfig) EffectiveApprovalAlwaysTTLMinutes() int {
+	if c.ApprovalAlwaysTTLMinutes <= 0 {
+		return 60
+	}
+	if c.ApprovalAlwaysTTLMinutes > 1440 {
+		return 1440
+	}
+	return c.ApprovalAlwaysTTLMinutes
 }
 
 // EffectiveUnknownCommandPolicy returns normalized policy ("block", "ask", or "allow").

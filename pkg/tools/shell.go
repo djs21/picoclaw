@@ -48,6 +48,8 @@ type ExecTool struct {
 	maxOutputChars         int
 	unknownCommandPolicy   string
 	approvalTimeout        time.Duration
+	approvalAlwaysScope    string
+	approvalAlwaysTTL      time.Duration
 	sessionManager         *SessionManager
 	sessionCwdMu           sync.RWMutex
 	sessionCwds            map[string]string
@@ -202,6 +204,8 @@ func NewExecToolWithConfig(
 	var maxOutputChars int
 	unknownPolicy := "block"
 	approvalTimeout := 60 * time.Second
+	approvalAlwaysScope := "command"
+	approvalAlwaysTTL := 60 * time.Minute
 	if cfg != nil && cfg.Tools.Exec.TimeoutSeconds > 0 {
 		timeout = time.Duration(cfg.Tools.Exec.TimeoutSeconds) * time.Second
 	}
@@ -211,6 +215,8 @@ func NewExecToolWithConfig(
 	if cfg != nil {
 		unknownPolicy = cfg.Tools.Exec.EffectiveUnknownCommandPolicy()
 		approvalTimeout = time.Duration(cfg.Tools.Exec.EffectiveApprovalTimeoutSeconds()) * time.Second
+		approvalAlwaysScope = cfg.Tools.Exec.EffectiveApprovalAlwaysScope()
+		approvalAlwaysTTL = time.Duration(cfg.Tools.Exec.EffectiveApprovalAlwaysTTLMinutes()) * time.Minute
 	}
 
 	return &ExecTool{
@@ -225,6 +231,8 @@ func NewExecToolWithConfig(
 		maxOutputChars:       maxOutputChars,
 		unknownCommandPolicy: unknownPolicy,
 		approvalTimeout:      approvalTimeout,
+		approvalAlwaysScope:  approvalAlwaysScope,
+		approvalAlwaysTTL:    approvalAlwaysTTL,
 		sessionManager:       getSessionManager(),
 	}, nil
 }
@@ -385,28 +393,39 @@ func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolRes
 		case RiskBlocked:
 			return ErrorResult(fmt.Sprintf("Command blocked by safety guard (%s)", astRes.Reason))
 		case RiskUnknown, RiskHighRisk:
-			if !t.matchesCustomAllow(command) {
-				requester := ExecApprovalRequesterFromContext(ctx)
-				if requester == nil {
-					return ErrorResult(fmt.Sprintf("Command requires approval (%s: %s), but no interactive channel is available", astRes.Risk, astRes.Reason))
+			exeName := leadingCommandName(command)
+			sessionKey := ToolSessionKey(ctx)
+			if t.matchesCustomAllow(command) {
+				break
+			}
+			// In-memory Always (TTL) grants apply strictly to RiskUnknown only.
+			if astRes.Risk == RiskUnknown && DefaultApprovalCoordinator.HasAlwaysGrant(sessionKey, exeName, t.approvalAlwaysScope) {
+				break
+			}
+			requester := ExecApprovalRequesterFromContext(ctx)
+			if requester == nil {
+				return ErrorResult(fmt.Sprintf("Command requires approval (%s: %s), but no interactive channel is available", astRes.Risk, astRes.Reason))
+			}
+			approved, err := requester(ctx, ExecApprovalRequest{
+				SessionKey:  sessionKey,
+				ChatID:      ToolChatID(ctx),
+				Workspace:   t.workingDir,
+				Executable:  exeName,
+				Command:     command,
+				Risk:        astRes.Risk.String(),
+				Reason:      astRes.Reason,
+				Timeout:     t.approvalTimeout,
+				AlwaysScope: t.approvalAlwaysScope,
+				AlwaysTTL:   t.approvalAlwaysTTL,
+			})
+			if err != nil {
+				if errors.Is(err, ErrApprovalTimedOut) {
+					return ErrorResult("exec approval timed out")
 				}
-				approved, err := requester(ctx, ExecApprovalRequest{
-					SessionKey: ToolSessionKey(ctx),
-					ChatID:     ToolChatID(ctx),
-					Command:    command,
-					Risk:       astRes.Risk.String(),
-					Reason:     astRes.Reason,
-					Timeout:    t.approvalTimeout,
-				})
-				if err != nil {
-					if errors.Is(err, ErrApprovalTimedOut) {
-						return ErrorResult("exec approval timed out")
-					}
-					return ErrorResult(fmt.Sprintf("exec approval denied: %v", err))
-				}
-				if !approved {
-					return ErrorResult("exec approval denied by user")
-				}
+				return ErrorResult(fmt.Sprintf("exec approval denied: %v", err))
+			}
+			if !approved {
+				return ErrorResult("exec approval denied by user")
 			}
 		}
 	}

@@ -26,7 +26,7 @@ Pending approvals SHALL use opaque random IDs, support concurrent turns (`max_pa
 - **THEN** `exec` returns a denial error noting approval timed out
 
 ### Requirement: Telegram inline keyboard approval prompt
-When `TelegramChannel` handles `RequestExecApproval`, it SHALL redact the command preview via `pkg/redact.Text`, present **Approve** and **Deny** inline buttons, and update the message with the final decision.
+When `TelegramChannel` handles `RequestExecApproval`, it SHALL redact the command preview via `pkg/redact.Text`, shorten the active workspace prefix to `./`, render an HTML monospace card with risk badge, present **Approve** and **Deny** inline buttons (plus an in-memory TTL **Allow** button for `RiskUnknown` only, governed by `tools.exec.approval_always_scope` `"command"`/`"session"` and `tools.exec.approval_always_ttl_minutes`), and update the message with the final decision.
 
 #### Scenario: Originating sender approves command
 - **WHEN** the originating sender clicks `Approve` before timeout

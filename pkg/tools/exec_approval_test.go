@@ -101,3 +101,37 @@ func TestApprovalCoordinator_ParallelIsolation(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestApprovalCoordinator_AlwaysGrantScopesAndExpiry(t *testing.T) {
+	coord := NewApprovalCoordinator()
+
+	// Command scope: only matches exact executable in the same session.
+	coord.GrantAlways("sess-1", "sed", "command", 100*time.Millisecond)
+	if !coord.HasAlwaysGrant("sess-1", "sed", "command") {
+		t.Fatal("expected command-scoped grant for (sess-1, sed)")
+	}
+	if coord.HasAlwaysGrant("sess-1", "awk", "command") {
+		t.Fatal("command-scoped grant must NOT match different executable")
+	}
+	if coord.HasAlwaysGrant("sess-2", "sed", "command") {
+		t.Fatal("command-scoped grant must NOT leak across sessions")
+	}
+
+	// Session scope: matches any executable in the same session.
+	coord.GrantAlways("sess-3", "sed", "session", 100*time.Millisecond)
+	if !coord.HasAlwaysGrant("sess-3", "awk", "session") {
+		t.Fatal("expected session-scoped grant to match other executable")
+	}
+	if coord.HasAlwaysGrant("sess-4", "awk", "session") {
+		t.Fatal("session-scoped grant must NOT leak across sessions")
+	}
+
+	// Expiry clears both scopes.
+	time.Sleep(130 * time.Millisecond)
+	if coord.HasAlwaysGrant("sess-1", "sed", "command") {
+		t.Fatal("expected command-scoped grant to expire")
+	}
+	if coord.HasAlwaysGrant("sess-3", "awk", "session") {
+		t.Fatal("expected session-scoped grant to expire")
+	}
+}

@@ -262,7 +262,9 @@
       "custom_allow_patterns": null,
       "max_output_chars": 0,
       "unknown_command_policy": "block",
-      "approval_timeout_seconds": 60
+      "approval_timeout_seconds": 60,
+      "approval_always_scope": "command",
+      "approval_always_ttl_minutes": 60
     },
     "skills": {
       "enabled": true,
