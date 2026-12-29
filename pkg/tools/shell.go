@@ -461,12 +461,7 @@ func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolRes
 }
 
 func (t *ExecTool) matchesCustomAllow(command string) bool {
-	for _, re := range t.customAllowPatterns {
-		if re.MatchString(command) {
-			return true
-		}
-	}
-	return false
+	return allNonSafeCallsMatchCustomAllow(command, t.customAllowPatterns)
 }
 
 func (t *ExecTool) getSessionCwd(sessionKey string) string {

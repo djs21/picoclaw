@@ -1,8 +1,10 @@
 package tools
 
 import (
+	"bytes"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -195,6 +197,73 @@ func ClassifyShellCommandAST(command string) ASTClassification {
 	})
 
 	return res
+}
+
+// allNonSafeCallsMatchCustomAllow parses command and returns true iff at least
+// one non-safe CallExpr exists, no CallExpr is RiskBlocked, and every non-safe
+// CallExpr matches at least one pattern in customAllowPatterns.
+// This allows wrappers like `cd /dir && herdr ...` and `timeout 30 herdr ...`
+// without letting `herdr ... && sudo ...` bypass approval.
+func allNonSafeCallsMatchCustomAllow(command string, patterns []*regexp.Regexp) bool {
+	if len(patterns) == 0 {
+		return false
+	}
+	trimmed := strings.TrimSpace(command)
+	if trimmed == "" {
+		return false
+	}
+
+	parser := syntax.NewParser(syntax.Variant(syntax.LangBash))
+	prog, err := parser.Parse(strings.NewReader(trimmed), "exec")
+	if err != nil {
+		return false
+	}
+
+	printer := syntax.NewPrinter()
+	sawNonSafe := false
+	allAllowed := true
+
+	syntax.Walk(prog, func(node syntax.Node) bool {
+		if !allAllowed {
+			return false
+		}
+		call, ok := node.(*syntax.CallExpr)
+		if !ok || len(call.Args) == 0 {
+			return true
+		}
+
+		var single ASTClassification
+		classifyCallExpr(call, &single)
+		if single.Risk == RiskSafe {
+			return true
+		}
+		if single.Risk == RiskBlocked {
+			allAllowed = false
+			return false
+		}
+
+		sawNonSafe = true
+		var buf bytes.Buffer
+		if printErr := printer.Print(&buf, call); printErr != nil {
+			allAllowed = false
+			return false
+		}
+		rendered := strings.TrimSpace(buf.String())
+		matched := false
+		for _, re := range patterns {
+			if re.MatchString(rendered) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			allAllowed = false
+			return false
+		}
+		return true
+	})
+
+	return sawNonSafe && allAllowed
 }
 
 func isShellSink(stmt *syntax.Stmt) bool {
