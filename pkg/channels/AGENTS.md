@@ -18,6 +18,8 @@ Parent: `pkg/AGENTS.md`.
 - Optional `ApprovalCapable` interface (`pkg/channels/interfaces.go`) is implemented on
   `TelegramChannel` (`pkg/channels/telegram/approval.go`) with redacted inline
   **Approve / Deny** callback buttons (`exec_ok:<id>` / `exec_no:<id>`).
+- Telegram navigation inline keyboards (`pkg/channels/telegram/nav.go`) use the disjoint
+  `nav:` prefix (`nav:menu`, `nav:skills:<page>`, `nav:models:<page>`, page size `8`).
 
 ## Work Guidance
 

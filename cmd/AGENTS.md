@@ -16,6 +16,8 @@ Owned by root: `go.mod`, build tags, and the root-level build/test rules.
   `go build ./...` fails: `olm/olm.h: No such file or directory`.
 - Business logic lives in `pkg/`; `cmd/` entry points stay thin.
 - `cmd/picoclaw/internal/` packages are imported only within `cmd/picoclaw`.
+- `cmd/picoclaw/runtime_tuning.go` applies optional `PICOCLAW_MEMORY_LIMIT_MB` and
+  `PICOCLAW_GOGC` startup limits when set to positive integers.
 
 ## Work Guidance
 Keep entry points minimal; do not put reusable library code under `cmd/`.
