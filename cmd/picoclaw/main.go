@@ -170,6 +170,7 @@ const (
 func main() {
 	// Initialize Termux SSL certificate detection before anything else
 	initTermuxSSL()
+	applyRuntimeMemoryTuning()
 
 	cliui.Init(earlyColorDisabled())
 
