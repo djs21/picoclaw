@@ -216,6 +216,9 @@ func (c *TelegramChannel) Start(ctx context.Context) error {
 	}, th.AnyMessage())
 
 	bh.HandleCallbackQuery(func(ctx *th.Context, query telego.CallbackQuery) error {
+		if strings.HasPrefix(query.Data, navCallbackPrefix) {
+			return c.handleNavCallback(ctx, query)
+		}
 		return c.handleApprovalCallback(ctx, query)
 	}, th.AnyCallbackQueryWithMessage())
 
