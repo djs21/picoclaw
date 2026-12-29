@@ -58,22 +58,25 @@ type CronStore struct {
 type JobHandler func(job *CronJob) (string, error)
 
 type CronService struct {
-	storePath string
-	store     *CronStore
-	onJob     JobHandler
-	mu        sync.RWMutex
-	running   bool
-	stopChan  chan struct{}
-	wakeChan  chan struct{}
-	gronx     *gronx.Gronx
+	storePath       string
+	store           *CronStore
+	onJob           JobHandler
+	mu              sync.RWMutex
+	running         bool
+	runningJobs     map[string]struct{}
+	jobsFileModTime time.Time
+	stopChan        chan struct{}
+	wakeChan        chan struct{}
+	gronx           *gronx.Gronx
 }
 
 func NewCronService(storePath string, onJob JobHandler) *CronService {
 	cs := &CronService{
-		storePath: storePath,
-		onJob:     onJob,
-		gronx:     gronx.New(),
-		wakeChan:  make(chan struct{}),
+		storePath:   storePath,
+		onJob:       onJob,
+		runningJobs: make(map[string]struct{}),
+		gronx:       gronx.New(),
+		wakeChan:    make(chan struct{}),
 	}
 	// Initialize and load store on creation
 	cs.loadStore()
@@ -170,6 +173,10 @@ func (cs *CronService) runLoop(stopChan chan struct{}) {
 }
 
 func (cs *CronService) checkJobs() {
+	if err := cs.ReloadIfChanged(); err != nil {
+		log.Printf("[cron] failed to reload modified store: %v", err)
+	}
+
 	cs.mu.Lock()
 
 	if !cs.running {
@@ -211,10 +218,96 @@ func (cs *CronService) checkJobs() {
 	}
 }
 
+// RunJobNow executes an existing job immediately without altering its schedule.
+// It rejects overlapping execution if the same job ID is already running.
+func (cs *CronService) RunJobNow(jobID string) error {
+	cs.mu.Lock()
+	var callbackJob *CronJob
+	for i := range cs.store.Jobs {
+		if cs.store.Jobs[i].ID == jobID {
+			jobCopy := cs.store.Jobs[i]
+			callbackJob = &jobCopy
+			break
+		}
+	}
+	if callbackJob == nil {
+		cs.mu.Unlock()
+		return fmt.Errorf("cron job %q not found", jobID)
+	}
+	if cs.runningJobs == nil {
+		cs.runningJobs = make(map[string]struct{})
+	}
+	if _, active := cs.runningJobs[jobID]; active {
+		cs.mu.Unlock()
+		return fmt.Errorf("cron job %q is already running", jobID)
+	}
+	cs.runningJobs[jobID] = struct{}{}
+	handler := cs.onJob
+	cs.mu.Unlock()
+
+	defer func() {
+		cs.mu.Lock()
+		delete(cs.runningJobs, jobID)
+		cs.mu.Unlock()
+	}()
+
+	if handler != nil {
+		_, err := handler(callbackJob)
+		return err
+	}
+	return nil
+}
+
+// ReloadIfChanged reloads storePath atomically if its modification time changed.
+// On malformed JSON or read error, the previously loaded store is kept intact.
+func (cs *CronService) ReloadIfChanged() error {
+	info, err := os.Stat(cs.storePath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+
+	cs.mu.RLock()
+	unchanged := !cs.jobsFileModTime.IsZero() && info.ModTime().Equal(cs.jobsFileModTime)
+	cs.mu.RUnlock()
+	if unchanged {
+		return nil
+	}
+
+	data, err := os.ReadFile(cs.storePath)
+	if err != nil {
+		return err
+	}
+	next := &CronStore{
+		Version: 1,
+		Jobs:    []CronJob{},
+	}
+	if err := json.Unmarshal(data, next); err != nil {
+		log.Printf("[cron] ignoring malformed %s during reload: %v", cs.storePath, err)
+		return err
+	}
+
+	cs.mu.Lock()
+	cs.store = next
+	cs.jobsFileModTime = info.ModTime()
+	cs.mu.Unlock()
+	return nil
+}
+
 func (cs *CronService) executeJobByID(jobID string) {
 	startTime := time.Now().UnixMilli()
 
-	cs.mu.RLock()
+	cs.mu.Lock()
+	if cs.runningJobs == nil {
+		cs.runningJobs = make(map[string]struct{})
+	}
+	if _, active := cs.runningJobs[jobID]; active {
+		cs.mu.Unlock()
+		log.Printf("[cron] job %s is already running, skipping overlapping execution", jobID)
+		return
+	}
 	var callbackJob *CronJob
 	for i := range cs.store.Jobs {
 		job := &cs.store.Jobs[i]
@@ -224,12 +317,20 @@ func (cs *CronService) executeJobByID(jobID string) {
 			break
 		}
 	}
-	cs.mu.RUnlock()
+	if callbackJob != nil {
+		cs.runningJobs[jobID] = struct{}{}
+	}
+	cs.mu.Unlock()
 
 	if callbackJob == nil {
 		log.Printf("[cron] job %s not found, skipping", jobID)
 		return
 	}
+	defer func() {
+		cs.mu.Lock()
+		delete(cs.runningJobs, jobID)
+		cs.mu.Unlock()
+	}()
 
 	// Log job execution start
 	log.Printf("[cron] ▶ executing job '%s' (id: %s, schedule: %s, channel: %s)",
@@ -391,7 +492,13 @@ func (cs *CronService) loadStore() error {
 		return err
 	}
 
-	return json.Unmarshal(data, cs.store)
+	if err := json.Unmarshal(data, cs.store); err != nil {
+		return err
+	}
+	if info, statErr := os.Stat(cs.storePath); statErr == nil {
+		cs.jobsFileModTime = info.ModTime()
+	}
+	return nil
 }
 
 func (cs *CronService) saveStoreUnsafe() error {
@@ -401,7 +508,13 @@ func (cs *CronService) saveStoreUnsafe() error {
 	}
 
 	// Use unified atomic write utility with explicit sync for flash storage reliability.
-	return fileutil.WriteFileAtomic(cs.storePath, data, 0o600)
+	if err := fileutil.WriteFileAtomic(cs.storePath, data, 0o600); err != nil {
+		return err
+	}
+	if info, statErr := os.Stat(cs.storePath); statErr == nil {
+		cs.jobsFileModTime = info.ModTime()
+	}
+	return nil
 }
 
 func (cs *CronService) AddJob(

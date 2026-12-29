@@ -365,3 +365,112 @@ func TestCronService_ConcurrentAccess(t *testing.T) {
 
 	wg.Wait()
 }
+
+func TestCronService_RunJobNow_PreservesSchedule(t *testing.T) {
+	var runs int
+	cs, path := setupService(func(job *CronJob) (string, error) {
+		runs++
+		return "done", nil
+	})
+	defer os.Remove(path)
+
+	every := int64(3600 * 1000)
+	job, err := cs.AddJob("Hourly", CronSchedule{Kind: "every", EveryMS: &every}, "ping", "", "")
+	if err != nil {
+		t.Fatalf("AddJob: %v", err)
+	}
+	origNext := *job.State.NextRunAtMS
+
+	if err := cs.RunJobNow(job.ID); err != nil {
+		t.Fatalf("RunJobNow: %v", err)
+	}
+	if runs != 1 {
+		t.Fatalf("runs = %d, want 1", runs)
+	}
+	updated, ok := cs.GetJob(job.ID)
+	if !ok {
+		t.Fatal("job disappeared")
+	}
+	if updated.State.NextRunAtMS == nil || *updated.State.NextRunAtMS != origNext {
+		t.Fatalf("expected NextRunAtMS preserved (%d), got %v", origNext, updated.State.NextRunAtMS)
+	}
+}
+
+func TestCronService_AntiOverlap_SkipsConcurrentSameJob(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var count int
+	var mu sync.Mutex
+
+	cs, path := setupService(func(job *CronJob) (string, error) {
+		mu.Lock()
+		count++
+		mu.Unlock()
+		close(started)
+		<-release
+		return "ok", nil
+	})
+	defer os.Remove(path)
+
+	every := int64(3600 * 1000)
+	job, err := cs.AddJob("Slow", CronSchedule{Kind: "every", EveryMS: &every}, "slow", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- cs.RunJobNow(job.ID)
+	}()
+
+	<-started
+	if err := cs.RunJobNow(job.ID); err == nil {
+		t.Fatal("expected overlapping RunJobNow to be rejected")
+	}
+	close(release)
+	if err := <-errCh; err != nil {
+		t.Fatalf("first RunJobNow failed: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if count != 1 {
+		t.Fatalf("expected count=1, got %d", count)
+	}
+}
+
+func TestCronService_ReloadIfChanged_ValidAndMalformed(t *testing.T) {
+	cs, path := setupService(nil)
+	defer os.Remove(path)
+
+	every := int64(60000)
+	if _, err := cs.AddJob("Initial", CronSchedule{Kind: "every", EveryMS: &every}, "m1", "", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	// Overwrite with malformed JSON — must retain "Initial".
+	if err := os.WriteFile(path, []byte("{bad json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(2 * time.Second)
+	_ = os.Chtimes(path, future, future)
+	if err := cs.ReloadIfChanged(); err == nil {
+		t.Fatal("expected error on malformed jobs.json")
+	}
+	if jobs := cs.ListJobs(true); len(jobs) != 1 || jobs[0].Name != "Initial" {
+		t.Fatalf("expected Initial retained after malformed reload, got %+v", jobs)
+	}
+
+	// Overwrite with valid JSON — must replace jobs.
+	valid := `{"version":1,"jobs":[{"id":"ext-1","name":"External","enabled":true,"schedule":{"kind":"every","everyMs":60000},"payload":{"kind":"agent_turn","message":"hi"},"state":{}}]}`
+	if err := os.WriteFile(path, []byte(valid), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	future2 := time.Now().Add(4 * time.Second)
+	_ = os.Chtimes(path, future2, future2)
+	if err := cs.ReloadIfChanged(); err != nil {
+		t.Fatalf("valid ReloadIfChanged failed: %v", err)
+	}
+	if jobs := cs.ListJobs(true); len(jobs) != 1 || jobs[0].Name != "External" {
+		t.Fatalf("expected External after valid reload, got %+v", jobs)
+	}
+}

@@ -97,7 +97,7 @@ func (t *CronTool) Parameters() map[string]any {
 		"properties": map[string]any{
 			"action": map[string]any{
 				"type":        "string",
-				"enum":        []string{"add", "list", "get", "update", "remove", "enable", "disable"},
+				"enum":        []string{"add", "list", "get", "update", "remove", "enable", "disable", "run"},
 				"description": "Action to perform. Use 'get' before editing and 'update' to change existing jobs without losing their payload. Remote channels can only list/get/update jobs for the current channel/chat_id.",
 			},
 			"name": map[string]any{
@@ -159,6 +159,15 @@ func (t *CronTool) Execute(ctx context.Context, args map[string]any) *ToolResult
 		return t.enableJob(ctx, args, true)
 	case "disable":
 		return t.enableJob(ctx, args, false)
+	case "run":
+		jobID, ok := args["job_id"].(string)
+		if !ok || jobID == "" {
+			return ErrorResult("job_id is required for run")
+		}
+		if err := t.cronService.RunJobNow(jobID); err != nil {
+			return ErrorResult(err.Error())
+		}
+		return NewToolResult(fmt.Sprintf("Executed job %s", jobID))
 	default:
 		return ErrorResult(fmt.Sprintf("unknown action: %s", action))
 	}
