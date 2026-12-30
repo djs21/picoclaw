@@ -393,7 +393,10 @@ func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolRes
 		case RiskBlocked:
 			return ErrorResult(fmt.Sprintf("Command blocked by safety guard (%s)", astRes.Reason))
 		case RiskUnknown, RiskHighRisk:
-			exeName := leadingCommandName(command)
+			exeName := astRes.Executable
+			if exeName == "" {
+				exeName = leadingCommandName(command)
+			}
 			sessionKey := ToolSessionKey(ctx)
 			if t.matchesCustomAllow(command) {
 				break

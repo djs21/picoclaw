@@ -98,3 +98,28 @@ func TestExecTool_AskPolicy_AlwaysSessionGrantDoesNotBypassHighRisk(t *testing.T
 		t.Fatalf("expected RiskUnknown command covered by session Always grant without prompting, got %s", resUnknown.ForLLM)
 	}
 }
+
+func TestExecTool_AskPolicy_WrappedCommandReportsOffendingExecutable(t *testing.T) {
+	ws := t.TempDir()
+	tool := &ExecTool{
+		workingDir:           ws,
+		restrictToWorkspace:  true,
+		allowRemote:          true,
+		unknownCommandPolicy: "ask",
+		approvalTimeout:      time.Second,
+		approvalAlwaysScope:  "command",
+		approvalAlwaysTTL:    time.Minute,
+	}
+
+	var gotExe string
+	ctx := WithToolSessionContext(context.Background(), "main", "sess-wrap-exe", nil)
+	ctx = WithExecApprovalRequester(ctx, func(_ context.Context, req ExecApprovalRequest) (bool, error) {
+		gotExe = req.Executable
+		return false, nil
+	})
+
+	_ = tool.Execute(ctx, map[string]any{"action": "run", "command": "cd " + ws + " && sed -n '1,5p' foo.txt"})
+	if gotExe != "sed" {
+		t.Fatalf("approval request Executable = %q, want %q", gotExe, "sed")
+	}
+}

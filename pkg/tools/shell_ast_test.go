@@ -138,4 +138,20 @@ func TestClassifyShellCommandAST(t *testing.T) {
 			t.Fatalf("expected normalized /etc/passwd in %q, got words=%v", cmd, res.NormalizedWords)
 		}
 	}
+
+	// Verify Executable reflects the offending command, not a safe wrapper like cd.
+	exeTests := []struct {
+		command string
+		wantExe string
+	}{
+		{"cd /tmp && sed -n '1,5p' a.txt", "sed"},
+		{"cd /tmp && pwd && herdr --session default agent list", "herdr"},
+		{"cd /tmp && rm old.txt", "rm"},
+	}
+	for _, tc := range exeTests {
+		res := ClassifyShellCommandAST(tc.command)
+		if res.Executable != tc.wantExe {
+			t.Fatalf("ClassifyShellCommandAST(%q).Executable = %q, want %q", tc.command, res.Executable, tc.wantExe)
+		}
+	}
 }

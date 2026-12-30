@@ -41,6 +41,7 @@ func (r ExecRisk) String() string {
 type ASTClassification struct {
 	Risk            ExecRisk
 	Reason          string
+	Executable      string
 	NormalizedWords []string
 }
 
@@ -48,6 +49,14 @@ func (c *ASTClassification) raise(risk ExecRisk, reason string) {
 	if risk > c.Risk {
 		c.Risk = risk
 		c.Reason = reason
+	}
+}
+
+func (c *ASTClassification) raiseExe(risk ExecRisk, exe, reason string) {
+	if risk > c.Risk {
+		c.Risk = risk
+		c.Reason = reason
+		c.Executable = exe
 	}
 }
 
@@ -301,29 +310,29 @@ func classifyCallExpr(call *syntax.CallExpr, res *ASTClassification) {
 	args := words[1:]
 
 	if _, ok := blockedExecutables[exe]; ok || strings.HasPrefix(exe, "mkfs.") {
-		res.raise(RiskBlocked, fmt.Sprintf("blocked command: %s", exe))
+		res.raiseExe(RiskBlocked, exe, fmt.Sprintf("blocked command: %s", exe))
 		return
 	}
 	if exe == "rm" {
 		if hasRecursiveForceRm(args) {
-			res.raise(RiskBlocked, "blocked command: recursive force rm")
+			res.raiseExe(RiskBlocked, exe, "blocked command: recursive force rm")
 			return
 		}
-		res.raise(RiskHighRisk, "file deletion command: rm")
+		res.raiseExe(RiskHighRisk, exe, "file deletion command: rm")
 		return
 	}
 	if exe == "dd" {
 		for _, a := range args {
 			if strings.HasPrefix(strings.ToLower(a), "if=") {
-				res.raise(RiskBlocked, "blocked command: dd if=")
+				res.raiseExe(RiskBlocked, exe, "blocked command: dd if=")
 				return
 			}
 		}
-		res.raise(RiskHighRisk, "low-level disk utility: dd")
+		res.raiseExe(RiskHighRisk, exe, "low-level disk utility: dd")
 		return
 	}
 	if _, ok := highRiskExecutables[exe]; ok {
-		res.raise(RiskHighRisk, fmt.Sprintf("high-risk command: %s", exe))
+		res.raiseExe(RiskHighRisk, exe, fmt.Sprintf("high-risk command: %s", exe))
 		return
 	}
 	if exe == "go" {
@@ -332,28 +341,28 @@ func classifyCallExpr(call *syntax.CallExpr, res *ASTClassification) {
 				return
 			}
 		}
-		res.raise(RiskUnknown, "unknown go subcommand")
+		res.raiseExe(RiskUnknown, exe, "unknown go subcommand")
 		return
 	}
 	if exe == "git" {
 		if len(args) > 0 {
 			sub := args[0]
 			if sub == "push" || sub == "reset" || sub == "clean" {
-				res.raise(RiskHighRisk, fmt.Sprintf("high-risk git command: git %s", sub))
+				res.raiseExe(RiskHighRisk, exe, fmt.Sprintf("high-risk git command: git %s", sub))
 				return
 			}
 			if _, ok := safeGitSubcommands[sub]; ok {
 				return
 			}
 		}
-		res.raise(RiskUnknown, "unknown git subcommand")
+		res.raiseExe(RiskUnknown, exe, "unknown git subcommand")
 		return
 	}
 	if _, ok := safeASTExecutables[exe]; ok {
 		return
 	}
 
-	res.raise(RiskUnknown, fmt.Sprintf("unclassified command: %s", exe))
+	res.raiseExe(RiskUnknown, exe, fmt.Sprintf("unclassified command: %s", exe))
 }
 
 func hasRecursiveForceRm(args []string) bool {
