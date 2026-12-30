@@ -50,6 +50,7 @@ type ExecTool struct {
 	approvalTimeout        time.Duration
 	approvalAlwaysScope    string
 	approvalAlwaysTTL      time.Duration
+	sandbox                string
 	sessionManager         *SessionManager
 	sessionCwdMu           sync.RWMutex
 	sessionCwds            map[string]string
@@ -206,6 +207,7 @@ func NewExecToolWithConfig(
 	approvalTimeout := 60 * time.Second
 	approvalAlwaysScope := "command"
 	approvalAlwaysTTL := 60 * time.Minute
+	sandboxMode := "none"
 	if cfg != nil && cfg.Tools.Exec.TimeoutSeconds > 0 {
 		timeout = time.Duration(cfg.Tools.Exec.TimeoutSeconds) * time.Second
 	}
@@ -217,6 +219,7 @@ func NewExecToolWithConfig(
 		approvalTimeout = time.Duration(cfg.Tools.Exec.EffectiveApprovalTimeoutSeconds()) * time.Second
 		approvalAlwaysScope = cfg.Tools.Exec.EffectiveApprovalAlwaysScope()
 		approvalAlwaysTTL = time.Duration(cfg.Tools.Exec.EffectiveApprovalAlwaysTTLMinutes()) * time.Minute
+		sandboxMode = cfg.Tools.Exec.EffectiveSandbox()
 	}
 
 	return &ExecTool{
@@ -233,6 +236,7 @@ func NewExecToolWithConfig(
 		approvalTimeout:      approvalTimeout,
 		approvalAlwaysScope:  approvalAlwaysScope,
 		approvalAlwaysTTL:    approvalAlwaysTTL,
+		sandbox:              sandboxMode,
 		sessionManager:       getSessionManager(),
 	}, nil
 }
@@ -509,7 +513,17 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string, trackCwd bo
 			cwdMarker = makeCwdMarker()
 			execCommand = wrapCommandWithCwdMarker(command, cwdMarker)
 		}
-		cmd = exec.CommandContext(cmdCtx, "sh", "-c", execCommand)
+		if t.sandbox == "bwrap" {
+			bwrapBin, lookErr := exec.LookPath("bwrap")
+			if lookErr != nil {
+				return ErrorResult("exec sandbox=bwrap requested, but bwrap was not found in PATH")
+			}
+			homeDir, _ := os.UserHomeDir()
+			bwrapArgs := BuildBwrapArgs(t.workingDir, cwd, homeDir, execCommand)
+			cmd = exec.CommandContext(cmdCtx, bwrapBin, bwrapArgs...)
+		} else {
+			cmd = exec.CommandContext(cmdCtx, "sh", "-c", execCommand)
+		}
 	}
 	if cwd != "" {
 		cmd.Dir = cwd

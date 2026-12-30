@@ -1001,6 +1001,17 @@ type ExecConfig struct {
 	ApprovalTimeoutSeconds   int      `                                 json:"approval_timeout_seconds"    env:"PICOCLAW_TOOLS_EXEC_APPROVAL_TIMEOUT_SECONDS"`    // 0 means default (60s), clamped [10, 300]
 	ApprovalAlwaysScope      string   `                                 json:"approval_always_scope"       env:"PICOCLAW_TOOLS_EXEC_APPROVAL_ALWAYS_SCOPE"`       // "command" (default) or "session"
 	ApprovalAlwaysTTLMinutes int      `                                 json:"approval_always_ttl_minutes" env:"PICOCLAW_TOOLS_EXEC_APPROVAL_ALWAYS_TTL_MINUTES"` // 0 means default (60m), clamped [1, 1440]
+	Sandbox                  string   `                                 json:"sandbox"                     env:"PICOCLAW_TOOLS_EXEC_SANDBOX"`                     // "none" (default) or "bwrap"
+}
+
+// EffectiveSandbox returns normalized sandbox backend ("none" or "bwrap").
+func (c ExecConfig) EffectiveSandbox() string {
+	switch strings.ToLower(strings.TrimSpace(c.Sandbox)) {
+	case "bwrap":
+		return "bwrap"
+	default:
+		return "none"
+	}
 }
 
 // EffectiveApprovalAlwaysScope returns normalized scope ("command" or "session").
