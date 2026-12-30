@@ -38,6 +38,10 @@ Parent: `pkg/AGENTS.md`.
 - Per-turn loop detection (`tool_loop.go`) uses a bounded 16-call sliding window
   (warn at 3, stop at 5 repeats) and tracks policy/safety/approval denials (stop at 4
   consecutive or 6 total in window).
+- `instance.go` registers `grep_search` alongside `list_dir` when `list_dir` is
+  enabled (sharing `readRestrict` and `allowReadPaths`).
+- `parallel_tools.go` provides `isReadOnlyTool` and `runReadOnlyBatch` (`errgroup`)
+  for bounded parallel execution of read-only tool batches.
 
 ## Work Guidance
 

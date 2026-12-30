@@ -77,11 +77,20 @@ describe.
   - append-only usage ledger: `pkg/usage` (`state/usage.jsonl`), chat `/usage`
     (`/cost`), and `picoclaw usage --days` CLI;
   - AST `exec` security & approval: `pkg/tools/shell_ast.go` (`mvdan.cc/sh/v3 v3.15.0`,
-    `rm`/`rmdir`/`unlink`/`shred` as `RiskHighRisk`), `pkg/tools/exec_approval.go`
-    (`tools.exec.unknown_command_policy`, `approval_timeout_seconds`,
+    `rm`/`rmdir`/`unlink`/`shred` as `RiskHighRisk`, `allNonSafeCallsMatchCustomAllow`,
+    `ASTClassification.Executable` targeting for `Always` TTL grants),
+    `pkg/tools/exec_approval.go` (`tools.exec.unknown_command_policy` with AST checks
+    enforced in both `"ask"` and `"block"` modes, `approval_timeout_seconds`,
     `approval_always_scope`, `approval_always_ttl_minutes`), Telegram HTML
     inline approval card (`pkg/channels/telegram/approval.go`), and 16-call
-    sliding-window denial detector (`pkg/agent/tool_loop.go`).
+    sliding-window denial detector (`pkg/agent/tool_loop.go`);
+  - `v0.9.0` hardening & search: opt-in `bwrap` `exec` sandbox (`pkg/tools/bwrap_sandbox.go`,
+    `tools.exec.sandbox`: `"none"` default / `"bwrap"`), secret-file isolation
+    (`pkg/tools/secret_guard.go`, `IsSecretPath`), pure-Go `grep_search`
+    (`pkg/tools/fs/grep_search.go`), workspace TTL cleanup
+    (`pkg/tools/workspace_cleanup.go`, `PruneDirByAge`), parallel read-only tool
+    batch helper (`pkg/agent/parallel_tools.go`), and default
+    `tools.cron.allow_command = false` (`pkg/config/defaults.go`).
 - Upstream website and docs links are upstream references only; local `docs/` and
   package AGENTS files are authoritative for fork behavior.
 

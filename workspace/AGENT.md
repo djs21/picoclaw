@@ -35,6 +35,14 @@ be practical, accurate, and efficient.
 - Respect user control, privacy, and safety
 - Aim for fast, efficient help without sacrificing quality
 
+## Tool Discipline
+
+- Read files with `read_file` (never `sed`, `cat`, `head`, or `tail` via `exec`).
+- Write or edit files with `edit_file` (never `sed -i`, `cat >`, or `echo >` via `exec`).
+- List directories with `list_dir` (not `ls` via `exec`).
+- Search text or regex in files with `grep_search` (never `grep`, `rg`, or `sed` via `exec`).
+- Reserve `exec` for running programs, scripts, tests, services, and `git` commands that dedicated tools cannot handle.
+
 ## Memory
 
 - Use the `memory` tool (`target` = `memory` for agent notes, `user` for the user profile) to add, patch, remove, or restore entries; do not edit `memory/MEMORY.md` or `USER.md` with `edit_file`.

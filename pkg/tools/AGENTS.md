@@ -60,9 +60,22 @@ Parent: `pkg/AGENTS.md`.
 - Shell AST risk classifier & approval (`pkg/tools/shell_ast.go`, `pkg/tools/exec_approval.go`):
   uses pure-Go `mvdan.cc/sh/v3 v3.15.0` to classify commands (`RiskSafe`/`RiskUnknown`/
   `RiskHighRisk`/`RiskBlocked`) and normalize ANSI-C quotes, backslash escapes, and `$IFS`.
-  `tools.exec.unknown_command_policy` defaults to `"block"`; `"ask"` requests interactive
-  approval via `ApprovalRequester` with sender verification and `[10, 300]`s timeout,
-  failing closed when no interactive channel is available.
+  `tools.exec.unknown_command_policy` defaults to `"block"`; AST risk checks run in both
+  `"ask"` and `"block"` modes (`allNonSafeCallsMatchCustomAllow` evaluates wrappers such as
+  `cd X &&` / `timeout N` without bypassing `RiskBlocked` or mixed risky calls). `"ask"`
+  requests interactive approval via `ApprovalRequester` with sender verification and
+  `[10, 300]`s timeout, failing closed when no interactive channel is available; `Always`
+  TTL grants target `ASTClassification.Executable` (offending executable, `RiskUnknown` only).
+- `exec` isolation & workspace hygiene (`pkg/tools/bwrap_sandbox.go`,
+  `pkg/tools/secret_guard.go`, `pkg/tools/workspace_cleanup.go`):
+  `tools.exec.sandbox` defaults to `"none"` and supports opt-in `"bwrap"` Linux
+  bubblewrap confinement; `IsSecretPath` blocks secret files (e.g., `config.json`,
+  `.security.yml`, `.env`, SSH keys) in `guardCommand`; `PruneDirByAge` handles
+  age-based cleanup for `tmp/` (7d) and `.artifacts/` (24h).
+- `grep_search` (`pkg/tools/fs/grep_search.go`) is a pure-Go regex file search
+  tool registered alongside `list_dir` in `pkg/agent/instance.go` (shares
+  `readRestrict` and `allowReadPaths`).
+- `tools.cron.allow_command` defaults to `false` in `pkg/config/defaults.go`.
 
 ## Work Guidance
 
