@@ -123,3 +123,27 @@ func TestExecTool_AskPolicy_WrappedCommandReportsOffendingExecutable(t *testing.
 		t.Fatalf("approval request Executable = %q, want %q", gotExe, "sed")
 	}
 }
+
+func TestExecTool_BlockPolicy_EnforcesASTRiskChecks(t *testing.T) {
+	ws := t.TempDir()
+	tool := &ExecTool{
+		workingDir:           ws,
+		restrictToWorkspace:  true,
+		allowRemote:          true,
+		unknownCommandPolicy: "block",
+	}
+	ctx := WithToolSessionContext(context.Background(), "main", "sess-block-ast", nil)
+
+	for _, cmd := range []string{"rm old.txt", "rmdir emptydir", "my-unknown-bin --flag"} {
+		res := tool.Execute(ctx, map[string]any{"action": "run", "command": cmd})
+		if !res.IsError || !strings.Contains(res.ForLLM, "Command blocked by safety guard") {
+			t.Fatalf("block policy should reject %q via AST check, got isErr=%v out=%q", cmd, res.IsError, res.ForLLM)
+		}
+	}
+
+	// Safe command must still run normally under block policy.
+	resSafe := tool.Execute(ctx, map[string]any{"action": "run", "command": "echo hello"})
+	if resSafe.IsError || !strings.Contains(resSafe.ForLLM, "hello") {
+		t.Fatalf("block policy should allow safe command, got isErr=%v out=%q", resSafe.IsError, resSafe.ForLLM)
+	}
+}

@@ -368,7 +368,7 @@ func DefaultConfig() *Config {
 					Enabled: true,
 				},
 				ExecTimeoutMinutes: 5,
-				AllowCommand:       true,
+				AllowCommand:       false,
 			},
 			Exec: ExecConfig{
 				ToolConfig: ToolConfig{

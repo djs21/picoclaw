@@ -203,7 +203,7 @@ func NewExecToolWithConfig(
 
 	var timeout time.Duration
 	var maxOutputChars int
-	unknownPolicy := "block"
+	unknownPolicy := ""
 	approvalTimeout := 60 * time.Second
 	approvalAlwaysScope := "command"
 	approvalAlwaysTTL := 60 * time.Minute
@@ -389,9 +389,8 @@ func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolRes
 		return ErrorResult(guardError)
 	}
 
-	// Evaluate AST risk classification when unknown_command_policy is configured
-	// to "ask" (default "block" relies on guardCommand above for compatibility).
-	if t.unknownCommandPolicy == "ask" {
+	// Evaluate AST risk classification in both "ask" and "block" modes.
+	if t.unknownCommandPolicy == "ask" || t.unknownCommandPolicy == "block" {
 		astRes := ClassifyShellCommandAST(command)
 		switch astRes.Risk {
 		case RiskBlocked:
@@ -404,6 +403,9 @@ func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolRes
 			sessionKey := ToolSessionKey(ctx)
 			if t.matchesCustomAllow(command) {
 				break
+			}
+			if t.unknownCommandPolicy == "block" {
+				return ErrorResult(fmt.Sprintf("Command blocked by safety guard (%s: %s)", astRes.Risk, astRes.Reason))
 			}
 			// In-memory Always (TTL) grants apply strictly to RiskUnknown only.
 			if astRes.Risk == RiskUnknown && DefaultApprovalCoordinator.HasAlwaysGrant(sessionKey, exeName, t.approvalAlwaysScope) {
