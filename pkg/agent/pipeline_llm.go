@@ -17,6 +17,47 @@ import (
 	"github.com/sipeed/picoclaw/pkg/usage"
 )
 
+func usageRecordFromInfo(
+	ts time.Time,
+	sessionKey string,
+	channel string,
+	model string,
+	info *providers.UsageInfo,
+) usage.Record {
+	if info == nil {
+		return usage.Record{
+			Timestamp:  ts,
+			SessionKey: sessionKey,
+			Channel:    channel,
+			Model:      model,
+		}
+	}
+	cached := 0
+	if info.PromptTokensDetails != nil && info.PromptTokensDetails.CachedTokens > 0 {
+		cached = info.PromptTokensDetails.CachedTokens
+	}
+	reasoning := 0
+	if info.CompletionTokensDetails != nil && info.CompletionTokensDetails.ReasoningTokens > 0 {
+		reasoning = info.CompletionTokensDetails.ReasoningTokens
+	}
+	completion := info.CompletionTokens
+	// OpenAI-compatible responses include reasoning_tokens inside completion_tokens,
+	// while pkg/usage sums CompletionTokens + ReasoningTokens.
+	if reasoning > 0 && completion >= reasoning {
+		completion -= reasoning
+	}
+	return usage.Record{
+		Timestamp:         ts,
+		SessionKey:        sessionKey,
+		Channel:           channel,
+		Model:             model,
+		PromptTokens:      info.PromptTokens,
+		CompletionTokens:  completion,
+		ReasoningTokens:   reasoning,
+		CachedInputTokens: cached,
+	}
+}
+
 // CallLLM performs an LLM call with fallback support, hook invocation, and retry logic.
 // It handles PreLLM setup, the actual LLM invocation with retry, and AfterLLM processing.
 // Returns Control indicating what the coordinator should do next.
@@ -561,14 +602,13 @@ func (p *Pipeline) CallLLM(
 				if ts.agent != nil {
 					modelName = ts.agent.Model
 				}
-				al.recordUsage(usage.Record{
-					Timestamp:        time.Now().UTC(),
-					SessionKey:       ts.sessionKey,
-					Channel:          ts.channel,
-					Model:            modelName,
-					PromptTokens:     exec.response.Usage.PromptTokens,
-					CompletionTokens: exec.response.Usage.CompletionTokens,
-				})
+				al.recordUsage(usageRecordFromInfo(
+					time.Now().UTC(),
+					ts.sessionKey,
+					ts.channel,
+					modelName,
+					exec.response.Usage,
+				))
 			}
 		}
 	}
