@@ -70,8 +70,8 @@ Parent: `pkg/AGENTS.md`.
   `pkg/tools/secret_guard.go`, `pkg/tools/workspace_cleanup.go`):
   `tools.exec.sandbox` defaults to `"none"` and supports opt-in `"bwrap"` Linux
   bubblewrap confinement; `IsSecretPath` blocks secret files (e.g., `config.json`,
-  `.security.yml`, `.env`, SSH keys) in `guardCommand`; `PruneDirByAge` handles
-  age-based cleanup for `tmp/` (7d) and `.artifacts/` (24h).
+  `.security.yml`, `.env`, SSH keys) in `guardCommand`; `PruneWorkspaceScratch`
+  prunes `tmp/` (7d) and `.artifacts/` (24h) at agent startup (`pkg/agent/instance.go`).
 - `grep_search` (`pkg/tools/fs/grep_search.go`) is a pure-Go regex file search
   tool registered alongside `list_dir` in `pkg/agent/instance.go` (shares
   `readRestrict` and `allowReadPaths`).

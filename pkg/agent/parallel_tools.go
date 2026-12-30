@@ -2,9 +2,57 @@ package agent
 
 import (
 	"context"
+	"time"
 
 	"golang.org/x/sync/errgroup"
+
+	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/tools"
 )
+
+type prefetchedToolResult struct {
+	result   *tools.ToolResult
+	duration time.Duration
+}
+
+// prefetchLeadingReadOnlyTools executes the leading contiguous run of allowed
+// read-only tool calls concurrently when at least two qualify, stopping at the
+// first non-read-only or disallowed call to avoid read-after-write hazards.
+func prefetchLeadingReadOnlyTools(
+	ctx context.Context,
+	calls []providers.ToolCall,
+	allowed func(toolName string) bool,
+	execFn func(context.Context, providers.ToolCall) *tools.ToolResult,
+) map[int]prefetchedToolResult {
+	count := 0
+	for _, tc := range calls {
+		if !isReadOnlyTool(tc.Name) || (allowed != nil && !allowed(tc.Name)) {
+			break
+		}
+		count++
+	}
+	if count < 2 {
+		return nil
+	}
+
+	results, err := runReadOnlyBatch(ctx, calls[:count], func(bctx context.Context, tc providers.ToolCall) (prefetchedToolResult, error) {
+		start := time.Now()
+		res := execFn(bctx, tc)
+		return prefetchedToolResult{
+			result:   res,
+			duration: time.Since(start),
+		}, nil
+	})
+	if err != nil {
+		return nil
+	}
+
+	out := make(map[int]prefetchedToolResult, count)
+	for i, r := range results {
+		out[i] = r
+	}
+	return out
+}
 
 var readOnlyBuiltinTools = map[string]struct{}{
 	"read_file":   {},

@@ -101,6 +101,13 @@ func NewAgentInstance(
 
 	workspace := resolveAgentWorkspace(agentCfg, defaults)
 	os.MkdirAll(workspace, 0o755)
+	if removed, err := tools.PruneWorkspaceScratch(workspace); err != nil {
+		logger.WarnCF("agent", "Workspace scratch cleanup encountered an error",
+			map[string]any{"workspace": workspace, "error": err.Error()})
+	} else if removed > 0 {
+		logger.InfoCF("agent", "Pruned stale workspace scratch files",
+			map[string]any{"workspace": workspace, "removed": removed})
+	}
 
 	definition := loadAgentDefinition(workspace)
 

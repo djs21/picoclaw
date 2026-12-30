@@ -123,6 +123,39 @@ func (p *Pipeline) ExecuteTools(
 	messages := exec.messages
 	handledAttachments := make([]providers.Attachment, 0)
 
+	var prefetched map[int]prefetchedToolResult
+	if al.hooks == nil && len(normalizedToolCalls) > 1 && !ts.hardAbortRequested() {
+		prefetched = prefetchLeadingReadOnlyTools(
+			turnCtx,
+			normalizedToolCalls,
+			func(name string) bool { return turnProfileToolAllowed(ts.profile, name) },
+			func(bctx context.Context, tc providers.ToolCall) *tools.ToolResult {
+				execCtx := tools.WithToolInboundContext(
+					bctx,
+					ts.channel,
+					ts.chatID,
+					ts.opts.Dispatch.MessageID(),
+					ts.opts.Dispatch.ReplyToMessageID(),
+				)
+				execCtx = tools.WithToolSessionContext(
+					execCtx,
+					ts.agent.ID,
+					ts.sessionKey,
+					ts.opts.Dispatch.SessionScope,
+				)
+				execCtx = tools.WithToolContextWindow(execCtx, ts.agent.ContextWindow)
+				return ts.agent.Tools.ExecuteWithContext(
+					execCtx,
+					tc.Name,
+					cloneStringAnyMap(tc.Arguments),
+					ts.channel,
+					ts.chatID,
+					nil,
+				)
+			},
+		)
+	}
+
 toolLoop:
 	for i, tc := range normalizedToolCalls {
 		if ts.hardAbortRequested() {
@@ -582,15 +615,22 @@ toolLoop:
 				}
 			}
 		}
-		toolResult := ts.agent.Tools.ExecuteWithContext(
-			execCtx,
-			toolName,
-			toolArgs,
-			ts.channel,
-			ts.chatID,
-			asyncCallback,
-		)
-		toolDuration := time.Since(toolStart)
+		var toolResult *tools.ToolResult
+		var toolDuration time.Duration
+		if pf, ok := prefetched[i]; ok {
+			toolResult = pf.result
+			toolDuration = pf.duration
+		} else {
+			toolResult = ts.agent.Tools.ExecuteWithContext(
+				execCtx,
+				toolName,
+				toolArgs,
+				ts.channel,
+				ts.chatID,
+				asyncCallback,
+			)
+			toolDuration = time.Since(toolStart)
+		}
 
 		if ts.hardAbortRequested() {
 			exec.abortedByHardAbort = true

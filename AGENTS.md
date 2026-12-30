@@ -88,8 +88,9 @@ describe.
     `tools.exec.sandbox`: `"none"` default / `"bwrap"`), secret-file isolation
     (`pkg/tools/secret_guard.go`, `IsSecretPath`), pure-Go `grep_search`
     (`pkg/tools/fs/grep_search.go`), workspace TTL cleanup
-    (`pkg/tools/workspace_cleanup.go`, `PruneDirByAge`), parallel read-only tool
-    batch helper (`pkg/agent/parallel_tools.go`), and default
+    (`pkg/tools/workspace_cleanup.go`, `PruneWorkspaceScratch` run at agent startup in
+    `pkg/agent/instance.go`), parallel read-only tool batch execution
+    (`pkg/agent/parallel_tools.go`, wired into `pkg/agent/pipeline_execute.go`), and default
     `tools.cron.allow_command = false` (`pkg/config/defaults.go`).
 - Upstream website and docs links are upstream references only; local `docs/` and
   package AGENTS files are authoritative for fork behavior.
