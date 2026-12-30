@@ -82,6 +82,12 @@ var toolCatalog = []toolCatalogEntry{
 		ConfigKey:   "list_dir",
 	},
 	{
+		Name:        "grep_search",
+		Description: "Search text files using a Go regular expression and return compact path:LINE: content matches.",
+		Category:    "filesystem",
+		ConfigKey:   "list_dir",
+	},
+	{
 		Name:        "edit_file",
 		Description: "Create, overwrite, append to, or patch files within the writable workspace scope.",
 		Category:    "filesystem",

@@ -168,6 +168,7 @@ func NewAgentInstance(
 	}
 	if cfg.Tools.IsToolEnabled("list_dir") {
 		registerTool(tools.NewListDirTool(workspace, readRestrict, allowReadPaths))
+		registerTool(tools.NewGrepSearchTool(workspace, readRestrict, allowReadPaths))
 	}
 	if cfg.Tools.IsToolEnabled("exec") {
 		execTool, err := tools.NewExecToolWithConfig(workspace, restrict, cfg, allowReadPaths)

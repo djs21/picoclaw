@@ -11,6 +11,7 @@ type (
 	ReadFileTool      = fstools.ReadFileTool
 	ReadFileLinesTool = fstools.ReadFileLinesTool
 	ListDirTool       = fstools.ListDirTool
+	GrepSearchTool    = fstools.GrepSearchTool
 	EditFileTool      = fstools.EditFileTool
 	LoadImageTool     = fstools.LoadImageTool
 )
@@ -50,6 +51,14 @@ func NewListDirTool(
 	allowPaths ...[]*regexp.Regexp,
 ) *ListDirTool {
 	return fstools.NewListDirTool(workspace, restrict, allowPaths...)
+}
+
+func NewGrepSearchTool(
+	workspace string,
+	restrict bool,
+	allowPaths ...[]*regexp.Regexp,
+) *GrepSearchTool {
+	return fstools.NewGrepSearchTool(workspace, restrict, allowPaths...)
 }
 
 func NewEditFileTool(
