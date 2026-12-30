@@ -741,8 +741,8 @@ func TestShellTool_FileURISandboxing(t *testing.T) {
 
 	for _, cmd := range blockedCommands {
 		result := tool.Execute(context.Background(), map[string]any{"action": "run", "command": cmd})
-		if !result.IsError || !strings.Contains(result.ForLLM, "path outside working dir") {
-			t.Errorf("file:// URI outside workspace should be blocked: %s", cmd)
+		if !result.IsError || (!strings.Contains(result.ForLLM, "path outside working dir") && !strings.Contains(result.ForLLM, "protected secret path")) {
+			t.Errorf("file:// URI outside workspace should be blocked: %s (got %q)", cmd, result.ForLLM)
 		}
 	}
 
