@@ -32,7 +32,7 @@
 > **Downstream fork:** This repository is a heavily customized downstream fork of
 > [Sipeed PicoClaw](https://github.com/sipeed/picoclaw). It keeps the upstream core and adds
 > fork-specific features such as curated workspace memory and the opt-in session notebook
-> context manager. Fork releases use their own version line, currently **v0.8.1**. Upstream
+> context manager. Fork releases use their own version line, currently **v0.9.0**. Upstream
 > website, download, and documentation links below refer to upstream PicoClaw; use this
 > README and the local `docs/` tree for this fork's behavior.
 
@@ -61,6 +61,8 @@
 > * **NOTE:** PicoClaw has recently merged many PRs. Recent builds may use 10-20MB RAM. Resource optimization is planned after feature stabilization.
 
 ## 📢 News
+
+2026-12-30 🚀 **v0.9.0 Released!** Defense-in-depth `exec` isolation, native `grep_search`, and `prast01` backports: added optional Linux `bwrap` OS sandbox (`tools.exec.sandbox: "bwrap"`, read-only root, read-write workspace, isolated `/tmp`, online network, masked secrets), hard-blocked known secret files (`IsSecretPath`: `config.json`, `.security.yml`, `~/.ssh`, `~/.gnupg`, `~/.aws`), added pure-Go `grep_search` builtin tool (`path:LINE: content`), workspace TTL cleanup helper (`tmp/` 7d, `.artifacts/` 24h), parallel read-only tool batch helper (`errgroup`), fixed `Always (TTL)` approval button naming wrapped executables (`cd X && sed` → `sed`), enforced AST risk checks in `"block"` mode, defaulted `tools.cron.allow_command` to `false`, and pruned 13 dead channel READMEs.
 
 2026-12-28 🚀 **v0.8.1 Released!** Hardened deletion classification and upgraded Telegram exec approvals: raised non-recursive `rm`, `rmdir`, `unlink`, and `shred` to `RiskHighRisk` (`rm -rf` stays `RiskBlocked`), upgraded Telegram approval prompts to HTML monospace cards with risk badges and `./` workspace prefix shortening, and added optional in-memory TTL `Allow` grants for `RiskUnknown` only (`tools.exec.approval_always_scope`: `"command"`/`"session"`, `tools.exec.approval_always_ttl_minutes`: default `60`).
 
