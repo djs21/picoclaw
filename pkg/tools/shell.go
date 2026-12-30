@@ -1484,6 +1484,9 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 			}
 
 			if strings.HasPrefix(rel, "..") {
+				if isNonLocalPathLiteral(cmd, rawPath, p, loc[0]) {
+					continue
+				}
 				return fmt.Sprintf(
 					"Command blocked by safety guard (path outside working dir: %s; cwd is already %s)",
 					p,
@@ -1494,6 +1497,38 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 	}
 
 	return ""
+}
+
+// isNonLocalPathLiteral returns true for slash-prefixed literals that clearly
+// represent printf URL templates (e.g. "/tabs/%s/evaluate"), regex character
+// classes (e.g. "/[0-9]*"), or nonexistent single-segment root literals
+// (e.g. "/evaluate") that are not redirection targets.
+func isNonLocalPathLiteral(cmd, rawPath, absPath string, matchStart int) bool {
+	if !strings.HasPrefix(rawPath, "/") {
+		return false
+	}
+	if _, err := os.Lstat(absPath); err == nil {
+		return false
+	}
+	if strings.ContainsAny(rawPath, "[]") ||
+		strings.Contains(rawPath, "%s") ||
+		strings.Contains(rawPath, "%d") ||
+		strings.Contains(rawPath, "%v") ||
+		strings.Contains(rawPath, "%q") {
+		return true
+	}
+	if filepath.Dir(absPath) == "/" && absPath != "/" && !isPrecededByRedirect(cmd, matchStart) {
+		return true
+	}
+	return false
+}
+
+func isPrecededByRedirect(cmd string, start int) bool {
+	j := start - 1
+	for j >= 0 && (cmd[j] == ' ' || cmd[j] == '\t' || cmd[j] == '"' || cmd[j] == '\'') {
+		j--
+	}
+	return j >= 0 && (cmd[j] == '>' || cmd[j] == '<')
 }
 
 func commandPathAbs(pathText, cwdPath string) (string, error) {
