@@ -321,6 +321,23 @@ func TestParseResponse_WithUsage(t *testing.T) {
 	}
 }
 
+func TestParseResponse_WithCachedAndReasoningTokens(t *testing.T) {
+	body := `{"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3533,"completion_tokens":5,"total_tokens":3538,"prompt_tokens_details":{"cached_tokens":1472},"completion_tokens_details":{"reasoning_tokens":5}}}`
+	out, err := ParseResponse(strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("ParseResponse() error = %v", err)
+	}
+	if out.Usage == nil {
+		t.Fatal("Usage is nil")
+	}
+	if out.Usage.PromptTokensDetails == nil || out.Usage.PromptTokensDetails.CachedTokens != 1472 {
+		t.Fatalf("CachedTokens = %+v, want 1472", out.Usage.PromptTokensDetails)
+	}
+	if out.Usage.CompletionTokensDetails == nil || out.Usage.CompletionTokensDetails.ReasoningTokens != 5 {
+		t.Fatalf("ReasoningTokens = %+v, want 5", out.Usage.CompletionTokensDetails)
+	}
+}
+
 func TestParseResponse_WithReasoningContent(t *testing.T) {
 	body := `{"choices":[{"message":{"content":"2","reasoning_content":"Let me think... 1+1=2"},"finish_reason":"stop"}]}`
 	out, err := ParseResponse(strings.NewReader(body))
