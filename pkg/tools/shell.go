@@ -1452,6 +1452,9 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 				p = resolved
 			}
 
+			if IsSecretPath(p) {
+				return fmt.Sprintf("Command blocked by safety guard (protected secret path: %s)", p)
+			}
 			if safePaths[p] {
 				continue
 			}
