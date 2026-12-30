@@ -74,7 +74,9 @@ describe.
     spill, `tools.exec.max_output_chars`, `tools.read_file.max_lines`),
     `pkg/tools/shell_env.go` (ANSI strip, `exitNote`, sanitized env, persistent
     Unix `cwd`), and Telegram group trigger pre-filter before attachment download;
-  - append-only usage ledger: `pkg/usage` (`state/usage.jsonl`), chat `/usage`
+  - append-only usage ledger: `pkg/usage` (`state/usage.jsonl`), OpenAI-compat
+    `cached_tokens` / `reasoning_tokens` parsing (`protocoltypes.UsageInfo`,
+    `usageRecordFromInfo` without reasoning double-counting), chat `/usage`
     (`/cost`), and `picoclaw usage --days` CLI;
   - AST `exec` security & approval: `pkg/tools/shell_ast.go` (`mvdan.cc/sh/v3 v3.15.0`,
     `rm`/`rmdir`/`unlink`/`shred` as `RiskHighRisk`, `allNonSafeCallsMatchCustomAllow`,
@@ -90,7 +92,9 @@ describe.
     (`pkg/tools/fs/grep_search.go`), workspace TTL cleanup
     (`pkg/tools/workspace_cleanup.go`, `PruneWorkspaceScratch` run at agent startup in
     `pkg/agent/instance.go`), parallel read-only tool batch execution
-    (`pkg/agent/parallel_tools.go`, wired into `pkg/agent/pipeline_execute.go`), and default
+    (`pkg/agent/parallel_tools.go`, wired into `pkg/agent/pipeline_execute.go`),
+    non-local URL-template/regex/root-literal false-positive filter in `guardCommand`
+    (`pkg/tools/shell.go`, `isNonLocalPathLiteral`), and default
     `tools.cron.allow_command = false` (`pkg/config/defaults.go`).
 - Upstream website and docs links are upstream references only; local `docs/` and
   package AGENTS files are authoritative for fork behavior.
