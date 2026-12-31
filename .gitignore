@@ -75,6 +75,7 @@ docker/data
 .omc/
 .worktrees/
 .pi/
+.pig/
 
 # sbeads local database and secret keys
 .sbeads/*.db

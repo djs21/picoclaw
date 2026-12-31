@@ -95,7 +95,10 @@ describe.
     (`pkg/agent/parallel_tools.go`, wired into `pkg/agent/pipeline_execute.go`),
     non-local URL-template/regex/root-literal false-positive filter in `guardCommand`
     (`pkg/tools/shell.go`, `isNonLocalPathLiteral`), and default
-    `tools.cron.allow_command = false` (`pkg/config/defaults.go`).
+    `tools.cron.allow_command = false` (`pkg/config/defaults.go`);
+  - `v0.9.3` structured logger redaction: `pkg/logger/logger.go` (`logMessage` and
+    `appendFields`) redacts message strings, `error` values, and string fields via
+    `pkg/redact.Text` alongside `pkg/logger/logger_3rd_party.go`.
 - Upstream website and docs links are upstream references only; local `docs/` and
   package AGENTS files are authoritative for fork behavior.
 

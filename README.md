@@ -32,7 +32,7 @@
 > **Downstream fork:** This repository is a heavily customized downstream fork of
 > [Sipeed PicoClaw](https://github.com/sipeed/picoclaw). It keeps the upstream core and adds
 > fork-specific features such as curated workspace memory and the opt-in session notebook
-> context manager. Fork releases use their own version line, currently **v0.9.2**. Upstream
+> context manager. Fork releases use their own version line, currently **v0.9.3**. Upstream
 > website, download, and documentation links below refer to upstream PicoClaw; use this
 > README and the local `docs/` tree for this fork's behavior.
 
@@ -61,6 +61,8 @@
 > * **NOTE:** PicoClaw has recently merged many PRs. Recent builds may use 10-20MB RAM. Resource optimization is planned after feature stabilization.
 
 ## 📢 News
+
+2026-12-31 🚀 **v0.9.3 Released!** Structured logger secret redaction and web channel test cleanup: updated `pkg/logger` (`logMessage` and `appendFields`) to sanitize log messages, `error` values, and string fields via `pkg/redact.Text` (preventing Telegram bot token leaks in HTTP error URLs such as `api.telegram.org/bot<token>/...`), and migrated `web/backend/api/channels_test.go` tests from pruned `feishu`/`irc` channels to active `telegram`/`discord`/`whatsapp` channels.
 
 2026-12-30 🚀 **v0.9.2 Released!** Reduced `guardCommand` false positives (`isNonLocalPathLiteral`): non-existent printf URL templates (e.g. `/tabs/%s/evaluate`), regex character classes (e.g. `/[0-9]*`), and non-redirect single-segment root literals (e.g. `/evaluate`) no longer trigger `path outside working dir`, while existing host paths, redirects, and `IsSecretPath` remain strictly blocked.
 
