@@ -1002,6 +1002,8 @@ type ExecConfig struct {
 	ApprovalAlwaysScope      string   `                                 json:"approval_always_scope"       env:"PICOCLAW_TOOLS_EXEC_APPROVAL_ALWAYS_SCOPE"`       // "command" (default) or "session"
 	ApprovalAlwaysTTLMinutes int      `                                 json:"approval_always_ttl_minutes" env:"PICOCLAW_TOOLS_EXEC_APPROVAL_ALWAYS_TTL_MINUTES"` // 0 means default (60m), clamped [1, 1440]
 	Sandbox                  string   `                                 json:"sandbox"                     env:"PICOCLAW_TOOLS_EXEC_SANDBOX"`                     // "none" (default) or "bwrap"
+	SandboxROBinds           []string `                                 json:"sandbox_ro_binds"            env:"PICOCLAW_TOOLS_EXEC_SANDBOX_RO_BINDS"`            // extra read-only host binds when sandbox="bwrap"
+	SandboxRWBinds           []string `                                 json:"sandbox_rw_binds"            env:"PICOCLAW_TOOLS_EXEC_SANDBOX_RW_BINDS"`            // extra read-write host binds when sandbox="bwrap"
 }
 
 // EffectiveSandbox returns normalized sandbox backend ("none" or "bwrap").

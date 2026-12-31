@@ -80,13 +80,16 @@ Parent: `pkg/AGENTS.md`.
 - `exec` isolation & workspace hygiene (`pkg/tools/bwrap_sandbox.go`,
   `pkg/tools/secret_guard.go`, `pkg/tools/workspace_cleanup.go`):
   `tools.exec.sandbox` defaults to `"none"` and supports opt-in `"bwrap"` Linux
-  bubblewrap confinement; `IsSecretPath` blocks secret files (e.g., `config.json`,
-  `.security.yml`, `.env`, SSH keys) in `guardCommand`; `isNonLocalPathLiteral`
-  skips nonexistent printf URL templates (`%s`/`%d`/`%v`/`%q`), regex character
-  classes (`[`/`]`), and non-redirect single-segment root literals (e.g.
-  `/evaluate`) while keeping existing host paths, redirects, and `IsSecretPath`
-  strictly blocked; `PruneWorkspaceScratch` prunes `tmp/` (7d) and `.artifacts/`
-  (24h) at agent startup (`pkg/agent/instance.go`).
+  bubblewrap confinement using a minimal read-only system allowlist (no `--ro-bind / /`),
+  `--bind <workspace> <workspace>`, `--setenv HOME <workspace>`, optional
+  `tools.exec.sandbox_ro_binds` / `sandbox_rw_binds` (synced to `guardCommand` while
+  still blocking `IsSecretPath`), and a fail-closed startup canary probe (`ProbeBwrapSandbox`);
+  `IsSecretPath` blocks secret files (e.g., `config.json`, `.security.yml`, `.env`, SSH keys)
+  in `guardCommand`; `isNonLocalPathLiteralAST` skips nonexistent printf URL templates
+  (`%s`/`%d`/`%v`/`%q`), regex character classes (`[`/`]`), and non-redirect single-segment
+  root literals (e.g. `/evaluate`) while keeping existing host paths, redirects, and
+  `IsSecretPath` strictly blocked; `PruneWorkspaceScratch` prunes `tmp/` (7d) and
+  `.artifacts/` (24h) at agent startup (`pkg/agent/instance.go`).
 - `grep_search` (`pkg/tools/fs/grep_search.go`) is a pure-Go regex file search
   tool registered alongside `list_dir` in `pkg/agent/instance.go` (shares
   `readRestrict` and `allowReadPaths`).

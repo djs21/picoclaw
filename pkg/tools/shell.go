@@ -52,6 +52,9 @@ type ExecTool struct {
 	approvalAlwaysScope    string
 	approvalAlwaysTTL      time.Duration
 	sandbox                string
+	sandboxROBinds         []string
+	sandboxRWBinds         []string
+	sandboxProbeErr        error
 	fileToolsHint          string
 	sessionManager         *SessionManager
 	sessionCwdMu           sync.RWMutex
@@ -226,6 +229,9 @@ func NewExecToolWithConfig(
 	approvalAlwaysScope := "command"
 	approvalAlwaysTTL := 60 * time.Minute
 	sandboxMode := "none"
+	var sandboxROBinds []string
+	var sandboxRWBinds []string
+	var sandboxProbeErr error
 	var enabledFileTools []string
 	if cfg != nil && cfg.Tools.Exec.TimeoutSeconds > 0 {
 		timeout = time.Duration(cfg.Tools.Exec.TimeoutSeconds) * time.Second
@@ -239,6 +245,32 @@ func NewExecToolWithConfig(
 		approvalAlwaysScope = cfg.Tools.Exec.EffectiveApprovalAlwaysScope()
 		approvalAlwaysTTL = time.Duration(cfg.Tools.Exec.EffectiveApprovalAlwaysTTLMinutes()) * time.Minute
 		sandboxMode = cfg.Tools.Exec.EffectiveSandbox()
+		if sandboxMode == "bwrap" {
+			for _, raw := range cfg.Tools.Exec.SandboxROBinds {
+				if p, ok := validExtraBindPath(raw); ok {
+					sandboxROBinds = append(sandboxROBinds, p)
+					if re, err := regexp.Compile("^" + regexp.QuoteMeta(p) + "(/|$)"); err == nil {
+						allowedPathPatterns = append(allowedPathPatterns, re)
+					}
+				}
+			}
+			for _, raw := range cfg.Tools.Exec.SandboxRWBinds {
+				if p, ok := validExtraBindPath(raw); ok {
+					sandboxRWBinds = append(sandboxRWBinds, p)
+					if re, err := regexp.Compile("^" + regexp.QuoteMeta(p) + "(/|$)"); err == nil {
+						allowedPathPatterns = append(allowedPathPatterns, re)
+					}
+				}
+			}
+			if runtime.GOOS != "windows" {
+				if probeErr := ProbeBwrapSandbox(workingDir); probeErr != nil {
+					sandboxProbeErr = probeErr
+					logger.WarnCF("tools", "bwrap startup canary probe failed (fail-closed)", map[string]any{
+						"error": probeErr.Error(),
+					})
+				}
+			}
+		}
 		if cfg.Tools.IsToolEnabled("read_file") {
 			enabledFileTools = append(enabledFileTools, "read_file")
 		}
@@ -270,6 +302,9 @@ func NewExecToolWithConfig(
 		approvalAlwaysScope:  approvalAlwaysScope,
 		approvalAlwaysTTL:    approvalAlwaysTTL,
 		sandbox:              sandboxMode,
+		sandboxROBinds:       sandboxROBinds,
+		sandboxRWBinds:       sandboxRWBinds,
+		sandboxProbeErr:      sandboxProbeErr,
 		fileToolsHint:        fileToolsHint,
 		sessionManager:       getSessionManager(),
 	}, nil
@@ -550,12 +585,15 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string, trackCwd bo
 			execCommand = wrapCommandWithCwdMarker(command, cwdMarker)
 		}
 		if t.sandbox == "bwrap" {
+			if t.sandboxProbeErr != nil {
+				return ErrorResult(fmt.Sprintf("exec sandbox=bwrap failed canary probe: %v", t.sandboxProbeErr))
+			}
 			bwrapBin, lookErr := exec.LookPath("bwrap")
 			if lookErr != nil {
 				return ErrorResult("exec sandbox=bwrap requested, but bwrap was not found in PATH")
 			}
 			homeDir, _ := os.UserHomeDir()
-			bwrapArgs := BuildBwrapArgs(t.workingDir, cwd, homeDir, execCommand)
+			bwrapArgs := BuildBwrapArgsWithBinds(t.workingDir, cwd, homeDir, execCommand, t.sandboxROBinds, t.sandboxRWBinds)
 			cmd = exec.CommandContext(cmdCtx, bwrapBin, bwrapArgs...)
 		} else {
 			cmd = exec.CommandContext(cmdCtx, "sh", "-c", execCommand)
