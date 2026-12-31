@@ -2,13 +2,13 @@ package tools
 
 import (
 	"context"
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
 )
@@ -139,17 +139,109 @@ func TestExecTool_BwrapExtraBindsSyncedToGuardCommand(t *testing.T) {
 
 func TestExecTool_BwrapProbeFailClosed(t *testing.T) {
 	ws := t.TempDir()
-	tool, err := NewExecTool(ws, true)
+	t.Setenv("PATH", t.TempDir()) // Guarantee bwrap binary is missing on PATH.
+
+	cfg := config.DefaultConfig()
+	cfg.Tools.Exec.AllowRemote = true
+	cfg.Tools.Exec.Sandbox = "bwrap"
+	tool, err := NewExecToolWithConfig(ws, true, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tool.sandbox = "bwrap"
-	tool.sandboxProbeErr = errors.New("user namespaces disabled")
 
-	res := tool.Execute(context.Background(), map[string]any{"action": "run", "command": "echo hi"})
-	if !res.IsError || !strings.Contains(res.ForLLM, "canary probe") {
-		t.Fatalf("expected fail-closed canary probe error, got IsError=%v ForLLM=%q", res.IsError, res.ForLLM)
+	// Both foreground and background execution must fail closed when canary probe failed.
+	for _, bg := range []bool{false, true} {
+		res := tool.Execute(context.Background(), map[string]any{
+			"action":     "run",
+			"command":    "echo hi",
+			"background": bg,
+		})
+		if !res.IsError || !strings.Contains(res.ForLLM, "canary probe") {
+			t.Fatalf("background=%v: expected fail-closed canary probe error, got IsError=%v ForLLM=%q", bg, res.IsError, res.ForLLM)
+		}
 	}
+}
+
+func TestExecTool_BwrapBackgroundEnforcesSandbox(t *testing.T) {
+	if _, err := exec.LookPath("bwrap"); err != nil {
+		t.Skip("bwrap not installed")
+	}
+	home := t.TempDir()
+	ws := filepath.Join(home, "ws")
+	roDir := filepath.Join(home, "ro-data")
+	for _, d := range []string{ws, roDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := config.DefaultConfig()
+	cfg.Tools.Exec.AllowRemote = true
+	cfg.Tools.Exec.Sandbox = "bwrap"
+	cfg.Tools.Exec.SandboxROBinds = []string{roDir}
+	cfg.Tools.Exec.UnknownCommandPolicy = "allow"
+
+	tool, err := NewExecToolWithConfig(ws, true, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// PTY + background under bwrap must fail closed (bwrap --new-session detaches PTY).
+	ptyRes := tool.Execute(context.Background(), map[string]any{
+		"action":     "run",
+		"command":    "echo hi",
+		"background": true,
+		"pty":        true,
+	})
+	if !ptyRes.IsError || !strings.Contains(ptyRes.ForLLM, "pty") {
+		t.Fatalf("expected pty+bwrap error, got IsError=%v ForLLM=%q", ptyRes.IsError, ptyRes.ForLLM)
+	}
+
+	// Non-PTY background command must run inside bwrap and fail to write into ro-bind.
+	escapeFile := filepath.Join(roDir, "escape.txt")
+	res := tool.Execute(context.Background(), map[string]any{
+		"action":     "run",
+		"command":    "touch " + escapeFile,
+		"background": true,
+	})
+	if res.IsError {
+		t.Fatalf("unexpected background start error: %s", res.ForLLM)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if _, statErr := os.Stat(escapeFile); statErr == nil {
+		t.Fatalf("background=true bypassed bwrap and wrote to sandbox_ro_binds: %s", escapeFile)
+	}
+}
+
+func TestBuildBwrapArgs_ResolvesSymlinkWorkspaceAndTildeBind(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	realWS := filepath.Join(home, "real-ws")
+	subDir := filepath.Join(realWS, "sub")
+	tildeDir := filepath.Join(home, "extra-ro")
+	for _, d := range []string{subDir, tildeDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wsLink := filepath.Join(home, "ws-link")
+	if err := os.Symlink(realWS, wsLink); err != nil {
+		t.Fatal(err)
+	}
+
+	args := BuildBwrapArgsWithBinds(wsLink, filepath.Join(wsLink, "sub"), home, "pwd", []string{"~/extra-ro"}, nil)
+	assertHas := func(want ...string) {
+		t.Helper()
+		for i := 0; i <= len(args)-len(want); i++ {
+			if slices.Equal(args[i:i+len(want)], want) {
+				return
+			}
+		}
+		t.Fatalf("expected %v in args=%v", want, args)
+	}
+	assertHas("--bind", realWS, realWS)
+	assertHas("--setenv", "HOME", realWS)
+	assertHas("--chdir", subDir)
+	assertHas("--ro-bind", tildeDir, tildeDir)
 }
 
 func TestBuildBwrapArgs_LiveSecretHidden(t *testing.T) {

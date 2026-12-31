@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -61,9 +62,10 @@ func BuildBwrapArgsWithBinds(
 	)
 
 	if workspace != "" {
-		if info, err := os.Stat(workspace); err == nil && info.IsDir() {
-			args = append(args, "--bind", workspace, workspace)
-			args = append(args, "--setenv", "HOME", workspace)
+		ws := resolveCanonicalPath(workspace)
+		if info, err := os.Stat(ws); err == nil && info.IsDir() {
+			args = append(args, "--bind", ws, ws)
+			args = append(args, "--setenv", "HOME", ws)
 		}
 	}
 
@@ -101,10 +103,40 @@ func BuildBwrapArgsWithBinds(
 	}
 
 	if cwd != "" {
-		args = append(args, "--chdir", cwd)
+		args = append(args, "--chdir", resolveCanonicalPath(cwd))
 	}
 	args = append(args, "--", "sh", "-c", command)
 	return args
+}
+
+func resolveCanonicalPath(p string) string {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return p
+	}
+	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+		return resolved
+	}
+	return abs
+}
+
+// resolveExtraBindsWithPatterns validates extra bwrap bind paths (expanding ~/,
+// resolving symlinks, skipping secret/missing paths) and builds matching
+// allowlist regexes for guardCommand synchronization.
+func resolveExtraBindsWithPatterns(raw []string) ([]string, []*regexp.Regexp) {
+	var binds []string
+	var patterns []*regexp.Regexp
+	for _, entry := range raw {
+		p, ok := validExtraBindPath(entry)
+		if !ok {
+			continue
+		}
+		binds = append(binds, p)
+		if re, err := regexp.Compile("^" + regexp.QuoteMeta(p) + "(/|$)"); err == nil {
+			patterns = append(patterns, re)
+		}
+	}
+	return binds, patterns
 }
 
 func validExtraBindPath(raw string) (string, bool) {
@@ -112,13 +144,16 @@ func validExtraBindPath(raw string) (string, bool) {
 	if trimmed == "" {
 		return "", false
 	}
-	abs, err := filepath.Abs(trimmed)
-	if err != nil {
-		return "", false
+	if trimmed == "~" || strings.HasPrefix(trimmed, "~/") {
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			if trimmed == "~" {
+				trimmed = home
+			} else {
+				trimmed = filepath.Join(home, trimmed[2:])
+			}
+		}
 	}
-	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
-		abs = resolved
-	}
+	abs := resolveCanonicalPath(trimmed)
 	if IsSecretPath(abs) {
 		return "", false
 	}

@@ -247,22 +247,11 @@ func NewExecToolWithConfig(
 		approvalAlwaysTTL = time.Duration(cfg.Tools.Exec.EffectiveApprovalAlwaysTTLMinutes()) * time.Minute
 		sandboxMode = cfg.Tools.Exec.EffectiveSandbox()
 		if sandboxMode == "bwrap" {
-			for _, raw := range cfg.Tools.Exec.SandboxROBinds {
-				if p, ok := validExtraBindPath(raw); ok {
-					sandboxROBinds = append(sandboxROBinds, p)
-					if re, err := regexp.Compile("^" + regexp.QuoteMeta(p) + "(/|$)"); err == nil {
-						allowedPathPatterns = append(allowedPathPatterns, re)
-					}
-				}
-			}
-			for _, raw := range cfg.Tools.Exec.SandboxRWBinds {
-				if p, ok := validExtraBindPath(raw); ok {
-					sandboxRWBinds = append(sandboxRWBinds, p)
-					if re, err := regexp.Compile("^" + regexp.QuoteMeta(p) + "(/|$)"); err == nil {
-						allowedPathPatterns = append(allowedPathPatterns, re)
-					}
-				}
-			}
+			var roPats, rwPats []*regexp.Regexp
+			sandboxROBinds, roPats = resolveExtraBindsWithPatterns(cfg.Tools.Exec.SandboxROBinds)
+			sandboxRWBinds, rwPats = resolveExtraBindsWithPatterns(cfg.Tools.Exec.SandboxRWBinds)
+			allowedPathPatterns = append(allowedPathPatterns, roPats...)
+			allowedPathPatterns = append(allowedPathPatterns, rwPats...)
 			if runtime.GOOS != "windows" {
 				if probeErr := ProbeBwrapSandbox(workingDir); probeErr != nil {
 					sandboxProbeErr = probeErr
@@ -532,11 +521,36 @@ func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolRes
 		}
 	}
 
+	if t.sandbox == "bwrap" && runtime.GOOS != "windows" {
+		if t.sandboxProbeErr != nil {
+			return ErrorResult(fmt.Sprintf("exec sandbox=bwrap failed canary probe: %v", t.sandboxProbeErr))
+		}
+		if isBackground && isPty {
+			return ErrorResult("exec sandbox=bwrap does not support pty=true background sessions")
+		}
+	}
+
 	if isBackground {
 		return t.runBackground(ctx, command, cwd, isPty)
 	}
 
 	return t.runSync(ctx, command, cwd, !explicitCwd)
+}
+
+func (t *ExecTool) buildBwrapCmd(ctx context.Context, cwd, command string) (*exec.Cmd, error) {
+	if t.sandboxProbeErr != nil {
+		return nil, fmt.Errorf("exec sandbox=bwrap failed canary probe: %w", t.sandboxProbeErr)
+	}
+	bwrapBin, lookErr := exec.LookPath("bwrap")
+	if lookErr != nil {
+		return nil, errors.New("exec sandbox=bwrap requested, but bwrap was not found in PATH")
+	}
+	homeDir, _ := os.UserHomeDir()
+	bwrapArgs := BuildBwrapArgsWithBinds(t.workingDir, cwd, homeDir, command, t.sandboxROBinds, t.sandboxRWBinds)
+	if ctx != nil {
+		return exec.CommandContext(ctx, bwrapBin, bwrapArgs...), nil
+	}
+	return exec.Command(bwrapBin, bwrapArgs...), nil
 }
 
 func (t *ExecTool) matchesCustomAllow(command string) bool {
@@ -586,16 +600,11 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string, trackCwd bo
 			execCommand = wrapCommandWithCwdMarker(command, cwdMarker)
 		}
 		if t.sandbox == "bwrap" {
-			if t.sandboxProbeErr != nil {
-				return ErrorResult(fmt.Sprintf("exec sandbox=bwrap failed canary probe: %v", t.sandboxProbeErr))
+			var bwrapErr error
+			cmd, bwrapErr = t.buildBwrapCmd(cmdCtx, cwd, execCommand)
+			if bwrapErr != nil {
+				return ErrorResult(bwrapErr.Error())
 			}
-			bwrapBin, lookErr := exec.LookPath("bwrap")
-			if lookErr != nil {
-				return ErrorResult("exec sandbox=bwrap requested, but bwrap was not found in PATH")
-			}
-			homeDir, _ := os.UserHomeDir()
-			bwrapArgs := BuildBwrapArgsWithBinds(t.workingDir, cwd, homeDir, execCommand, t.sandboxROBinds, t.sandboxRWBinds)
-			cmd = exec.CommandContext(cmdCtx, bwrapBin, bwrapArgs...)
 		} else {
 			cmd = exec.CommandContext(cmdCtx, "sh", "-c", execCommand)
 		}
@@ -752,6 +761,16 @@ func (t *ExecTool) runBackground(ctx context.Context, command, cwd string, ptyEn
 	var cmd *exec.Cmd
 	if runtime.GOOS == "windows" {
 		cmd = exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", command)
+	} else if t.sandbox == "bwrap" {
+		if ptyEnabled {
+			return ErrorResult("exec sandbox=bwrap does not support pty=true background sessions")
+		}
+		var bwrapErr error
+		cmd, bwrapErr = t.buildBwrapCmd(nil, cwd, command)
+		if bwrapErr != nil {
+			return ErrorResult(bwrapErr.Error())
+		}
+		cmd.Env = sanitizedExecEnv(os.Environ(), cwd)
 	} else {
 		cmd = exec.Command("sh", "-c", command)
 	}
