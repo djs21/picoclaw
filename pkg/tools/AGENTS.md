@@ -62,15 +62,26 @@ Parent: `pkg/AGENTS.md`.
 - Shell AST risk classifier & approval (`pkg/tools/shell_ast.go`, `pkg/tools/shell_heredoc.go`,
   `pkg/tools/exec_approval.go`):
   uses pure-Go `mvdan.cc/sh/v3 v3.15.0` to classify commands (`RiskSafe`/`RiskUnknown`/
-  `RiskHighRisk`/`RiskBlocked`), treat inline eval (`python`/`python3 -c`, `node -e`/`--eval`/`-p`)
-  as `RiskUnknown`, and normalize ANSI-C quotes, backslash escapes, and `$IFS`.
-  `guardCommand` runs `hardlineDenyPatterns` + `selfProtectionHardlinePatterns`
-  unconditionally, runs `customDenyPatterns` on raw text, masks quoted heredocs
-  conservatively (`maskSafeQuotedHeredocs`: pure data consumers with safe pipe filters
-  only, keeping code consumers unmasked) before `defaultDenyPatterns`, runs
-  `opaqueFallbackPatterns` only when AST parsing fails or on Windows, and validates
-  workspace path containment via AST `extractASTPathCandidates` on Unix (falling back
-  to regex when parsing fails).
+  `RiskHighRisk`/`RiskBlocked`), treat inline eval (`python`/`python3` `-c`/combined flags/
+  heredoc, `node` `-e`/`--eval`/`-p`/`--print`/combined flags/heredoc; stopping at positional
+  args, python `-m`, or node `-r`) as `RiskUnknown`, and normalize ANSI-C quotes, backslash
+  escapes, and `$IFS`.
+  `guardCommand` parses once (re-parsing only when masking alters text), runs
+  `hardlineDenyPatterns` (including `rm -rf /*`, `rm -r -f /`, `rm --recursive --force /`)
+  + `selfProtectionHardlinePatterns` (including `${HOME}/.picoclaw`) unconditionally, runs
+  `customDenyPatterns` on raw text, masks quoted heredocs conservatively
+  (`maskSafeQuotedHeredocsAST`: pure data consumers with safe pipe filters only, evaluating
+  entire pipelines as a unit, never masking inside `CmdSubst`, and rejecting relative binaries
+  plus unsafe `sort --compress-program`, `rg --pre`, and `sed -f`/`e`/`w` flags/commands)
+  before `defaultDenyPatterns` (which keeps `| sh`, `| bash`, `curl|bash`, `wget|bash`),
+  enforces AST `eval`/shell-sink checks on Unix when `denyPatterns` are enabled, runs
+  `opaqueFallbackPatterns` (including `\beval\b` and `$(...)`) only when AST parsing fails
+  or on Windows, expands `~`/PowerShell/CMD env vars into `maskedCmd` on Windows
+  (`expandWindowsPaths`), and validates workspace path containment on Unix via AST
+  `extractASTPathCandidatesFromAST` (`CallExpr.Args`/`Assigns`, `WordIter`, `TestClause`,
+  redirects, `file://`/`file://localhost/`, unmasked heredoc bodies, recursive shell `-c`, and
+  embedded path scans inside code-interpreter args without breaking `jq` filter literals),
+  falling back to regex when parsing fails or on Windows.
   `tools.exec.unknown_command_policy` defaults to `"block"`; AST risk checks run in both
   `"ask"` and `"block"` modes (`allNonSafeCallsMatchCustomAllow` evaluates wrappers such as
   `cd X &&` / `timeout N` without bypassing `RiskBlocked` or mixed risky calls). `"ask"`
@@ -81,9 +92,12 @@ Parent: `pkg/AGENTS.md`.
   `pkg/tools/secret_guard.go`, `pkg/tools/workspace_cleanup.go`):
   `tools.exec.sandbox` defaults to `"none"` and supports opt-in `"bwrap"` Linux
   bubblewrap confinement using a minimal read-only system allowlist (no `--ro-bind / /`),
-  `--bind <workspace> <workspace>`, `--setenv HOME <workspace>`, optional
-  `tools.exec.sandbox_ro_binds` / `sandbox_rw_binds` (synced to `guardCommand` while
-  still blocking `IsSecretPath`), and a fail-closed startup canary probe (`ProbeBwrapSandbox`);
+  canonical symlink-resolved `--bind <workspace> <workspace>` / `--chdir` and
+  `--setenv HOME <workspace>`, optional `tools.exec.sandbox_ro_binds` / `sandbox_rw_binds`
+  (`resolveExtraBindsWithPatterns`, expanding `~/` and symlinks, synced to `guardCommand`
+  while still blocking `IsSecretPath`), a fail-closed startup canary probe
+  (`ProbeBwrapSandbox`), and `background=true` parity in `executeRun`/`runBackground`
+  (non-PTY wrapped in `bwrap` with `sanitizedExecEnv`; `pty=true` rejected under `bwrap`);
   `IsSecretPath` blocks secret files (e.g., `config.json`, `.security.yml`, `.env`, SSH keys)
   in `guardCommand`; `isNonLocalPathLiteralAST` skips nonexistent printf URL templates
   (`%s`/`%d`/`%v`/`%q`), regex character classes (`[`/`]`), and non-redirect single-segment

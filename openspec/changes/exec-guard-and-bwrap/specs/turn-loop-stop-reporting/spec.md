@@ -19,7 +19,7 @@ When `loopActionStop` occurs mid-batch, `pipeline_execute.go` SHALL emit placeho
 - **THEN** session history contains a `"tool"` message with `ToolCallID` matching call 5
 
 ### Requirement: Structured deniedToolStopMessage with unblock hint
-`toolLoopDetector.Record` SHALL include the offending tool name, the last denial reason, and a concrete `"To unblock:"` hint when stopping on consecutive safety blocks or sliding-window denials.
+`toolLoopDetector.Record` SHALL classify denials via typed `denialKind` (so paths containing `"approval"` are not misclassified), truncate the last denial reason on UTF-8 rune boundaries, include the offending tool name and last denial reason, and provide a concrete `"To unblock:"` hint (naming `restrict_to_workspace`, `allow_read_paths`, `allow_write_paths`, and `deny patterns` for safety-guard stops).
 
 #### Scenario: Sliding-window denial stop includes reason and unblock hint
 - **WHEN** `windowDenialStopThreshold` is reached

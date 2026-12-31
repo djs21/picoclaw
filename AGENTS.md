@@ -94,7 +94,7 @@ describe.
     `pkg/agent/instance.go`), parallel read-only tool batch execution
     (`pkg/agent/parallel_tools.go`, wired into `pkg/agent/pipeline_execute.go`),
     non-local URL-template/regex/root-literal false-positive filter in `guardCommand`
-    (`pkg/tools/shell.go`, `isNonLocalPathLiteral`), and default
+    (`pkg/tools/shell.go`, `isNonLocalPathLiteralAST`), and default
     `tools.cron.allow_command = false` (`pkg/config/defaults.go`);
   - `v0.9.3` structured logger redaction: `pkg/logger/logger.go` (`logMessage` and
     `appendFields`) redacts message strings, `error` values, and string fields via
@@ -105,6 +105,21 @@ describe.
     external `message` tool calls; `channels.ErrNoActiveConnections` (`pkg/channels/errors.go`,
     `pkg/channels/manager.go`, `pkg/channels/events.go`) downgrades disconnected Pico
     session drops to 60s-throttled warnings + debug logs/events.
+  - AST-first `exec` guard, `bwrap` hardening & loop-stop reporting (`exec-guard-and-bwrap`):
+    conservative quoted heredoc masking (`pkg/tools/shell_heredoc.go`, full pipeline
+    evaluation, no `CmdSubst` masking, unsafe `sed`/`sort`/`rg` rejection), inline-eval
+    `RiskUnknown` detection (`python`/`python3 -c`/combined flags/heredoc,
+    `node -e`/`--eval`/`-p`/`--print`/combined flags/heredoc), unconditional
+    `hardlineDenyPatterns` and `selfProtectionHardlinePatterns`, AST-first single-parse
+    workspace path guard (`CallExpr.Args`/`Assigns`, `WordIter`, `TestClause`, redirects,
+    unmasked heredocs, interpreter scripts, Windows `maskedCmd` expansion), pipe-to-shell
+    + AST `eval`/shell-sink enforcement in `guardCommand`, conditional file-tools hint in
+    `ExecTool.Description()`, minimal `bwrap` read-only system allowlist (no
+    `--ro-bind / /`) with canonical symlink/`~/` resolution, `tools.exec.sandbox_ro_binds`
+    / `sandbox_rw_binds` synced to `guardCommand`, fail-closed `ProbeBwrapSandbox`,
+    `background=true` `bwrap`/probe parity (non-PTY; `pty=true` rejected under `bwrap`),
+    and `loopActionStop` `finalContent` propagation with mid-batch `tool_call_id`
+    placeholders, typed `denialKind`, and UTF-8-safe `deniedToolStopMessage`.
 - Upstream website and docs links are upstream references only; local `docs/` and
   package AGENTS files are authoritative for fork behavior.
 

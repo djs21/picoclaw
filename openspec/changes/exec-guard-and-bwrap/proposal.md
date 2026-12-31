@@ -22,11 +22,12 @@ Live Telegram sessions on `v0.9.4` surfaced three interlocking failures around `
 
 ### Modified Capabilities
 
-(none)
+- `bwrap-exec-sandbox`: Replace `--ro-bind / /` with minimal read-only system allowlist, `HOME=<workspace>`, canonical symlink/`~/` resolution, `sandbox_ro_binds`/`sandbox_rw_binds`, fail-closed `ProbeBwrapSandbox`, and `background=true` parity (rejecting `pty=true`).
+- `tool-loop-detection`: Format `deniedToolStopMessage` with typed `denialKind`, UTF-8 rune truncation, last reason, and `"To unblock:"` hints (preserving `restrict_to_workspace`, `allow_read_paths`, `allow_write_paths`, and `deny patterns` for safety-guard stops).
 
 ## Impact
 
 - **Code**: `pkg/agent/turn_coord.go`, `pkg/agent/pipeline_execute.go`, `pkg/agent/tool_loop.go`, `pkg/tools/shell.go`, `pkg/tools/shell_ast.go`, `pkg/tools/shell_heredoc.go`, `pkg/tools/bwrap_sandbox.go`, `pkg/config/config.go`.
 - **Tests**: `pkg/agent/turn_coord_test.go`, `pkg/agent/tool_loop_test.go`, `pkg/tools/shell_test.go`, `pkg/tools/shell_ast_test.go`, `pkg/tools/bwrap_sandbox_test.go`.
-- **DOX**: `pkg/agent/AGENTS.md`, `pkg/tools/AGENTS.md`.
-- **sbeads**: `picoclaw-h67`, `picoclaw-dc0`, `picoclaw-f28` (closed on `feat/exec-guard-and-bwrap`).
+- **Docs/DOX**: `README.md`, `AGENTS.md`, `pkg/agent/AGENTS.md`, `pkg/tools/AGENTS.md`, `docs/reference/tools_configuration.md`, `config/config.example.json`.
+- **sbeads**: `picoclaw-h67`, `picoclaw-dc0`, `picoclaw-f28`, `picoclaw-96o`, `picoclaw-vu6`, `picoclaw-vc4`, `picoclaw-d1f`, `picoclaw-497`.

@@ -127,9 +127,12 @@ The exec tool is used to execute shell commands.
 
 | Config                 | Type  | Default | Description                                |
 |------------------------|-------|---------|--------------------------------------------|
-| `enabled`              | bool  | true    | Enable the exec tool                        |
-| `enable_deny_patterns` | bool  | true    | Enable default dangerous command blocking  |
-| `custom_deny_patterns` | array | []      | Custom deny patterns (regular expressions) |
+| `enabled`              | bool  | true    | Enable the exec tool                                                              |
+| `enable_deny_patterns` | bool  | true    | Enable default and custom dangerous command blocking (hardline rules stay active) |
+| `custom_deny_patterns` | array | []      | Custom deny patterns (regular expressions, always run on raw command text)        |
+| `sandbox`              | string | `"none"` | Optional OS sandbox backend (`"none"` or `"bwrap"` on Linux)                      |
+| `sandbox_ro_binds`     | array | []      | Extra read-only host bind paths when `sandbox` is `"bwrap"`                       |
+| `sandbox_rw_binds`     | array | []      | Extra read-write host bind paths when `sandbox` is `"bwrap"`                      |
 
 ### Disabling the Exec Tool
 
@@ -155,25 +158,26 @@ PICOCLAW_TOOLS_EXEC_ENABLED=false
 
 ### Functionality
 
-- **`enable_deny_patterns`**: Set to `false` to completely disable the default dangerous command blocking patterns
-- **`custom_deny_patterns`**: Add custom deny regex patterns; commands matching these will be blocked
+- **`enable_deny_patterns`**: Set to `false` to disable `defaultDenyPatterns`, `opaqueFallbackPatterns`, and `custom_deny_patterns` (unconditional `hardlineDenyPatterns` and `selfProtectionHardlinePatterns` remain enforced even when `false` or when `custom_allow_patterns` is permissive)
+- **`custom_deny_patterns`**: Add custom deny regex patterns; when `enable_deny_patterns` is `true`, these always run on the raw command string so quoted heredoc masking cannot bypass them
+- **Quoted heredoc masking & AST-first checks**: On Unix, when Bash AST parsing succeeds (`mvdan.cc/sh/v3`), quoted heredoc bodies (`<<'EOF'`, `<<"EOF"`, `<<\EOF`) are masked before `defaultDenyPatterns` only for pure data consumers (`cat`, `tee`, `grep`, `rg`, `head`, `tail`, `wc`, `jq`, `sed`, `tr`, `cut`, `sort`, `uniq`) whose entire pipeline consists of safe data filters (excluding relative binaries, command substitutions, `sort --compress-program`, `rg --pre`, and `sed` `-f`/`e`/`w` flags/commands). `eval` invocations and shell pipe sinks (`| sh`, `| bash`, etc.) are enforced structurally on parsed Unix commands so prose such as `echo "eval is fine"` stays allowed.
 
 ### Default Blocked Command Patterns
 
-By default, PicoClaw blocks the following dangerous commands:
-
-- Delete commands: `rm -rf`, `del /f/q`, `rmdir /s`
-- Disk operations: `format`, `mkfs`, `diskpart`, `dd if=`, writing to `/dev/sd*`
-- System operations: `shutdown`, `reboot`, `poweroff`
-- Command substitution: `$()`, `${}`, backticks
-- Pipe to shell: `| sh`, `| bash`
-- Privilege escalation: `sudo`, `chmod`, `chown`
-- Process control: `pkill`, `killall`, `kill -9`
-- Remote operations: `curl | sh`, `wget | sh`, `ssh`
-- Package management: `apt`, `yum`, `dnf`, `npm install -g`, `pip install --user`
-- Containers: `docker run`, `docker exec`
-- Git: `git push`, `git force`
-- Other: `eval`, `source *.sh`
+- **Hardline & self-protection rules (always active)**:
+  - Disk operations: `format`, `mkfs`, `diskpart`, `dd if=`, writing to `/dev/sd*` (and other block devices)
+  - System operations: `shutdown`, `reboot`, `poweroff`, fork bombs (`:(){ :|:& };:`), `kill -9 1`, `kill -1`
+  - Root deletion & PicoClaw protection: `rm -rf /`, `rm -rf /*`, `rm -r -f /`, `rm --recursive --force /`, `.picoclaw-trash`, destructive operations targeting `~/.picoclaw` / `${HOME}/.picoclaw` / `/root/.picoclaw`, `pkill`/`killall picoclaw`, `systemctl stop/disable/mask picoclaw`
+- **Default deny patterns (when `enable_deny_patterns` is `true`)**:
+  - Delete commands: `rm -rf`, `del /f/q`, `rmdir /s`
+  - Pipe to shell: `| sh`, `| bash`, `curl | sh/bash`, `wget | sh/bash`
+  - Privilege escalation & process control: `sudo`, `chmod`, `chown`, `pkill`, `killall`, `kill`
+  - Remote operations: `ssh` with `@`
+  - Package management: `apt`, `yum`, `dnf`, `npm install -g`, `pip install --user`
+  - Containers & Git: `docker run`, `docker exec`, `git push`, `git force`
+  - Other: `source *.sh`, plus AST-detected `eval` invocations and shell pipe sinks on Unix
+- **Opaque fallback patterns (only when AST parsing fails or on Windows, with `enable_deny_patterns: true`)**:
+  - Command substitution (`$()`, `${}`, backticks), unparsed `<<EOF`, and raw `\beval\b`
 
 ### Known Architectural Limitation
 
@@ -675,5 +679,5 @@ For MCP tools, `tools.mcp.max_inline_text_chars` controls how much text result i
 - **Foreground `exec` UX**: Strips ANSI CSI/OSC escape sequences, appends non-error `exitNote` hints for `grep`/`rg`/`diff`/`test`/`[` exit code `1`, passes an allowlisted child environment (secret-named variables omitted), and persists per-session `cwd` on Unix via a stripped `pwd -P` marker (validated against workspace restrictions).
 - **Telegram group pre-filter**: Group trigger rules (`isBotMentioned` / `ShouldRespondInGroup`) are evaluated before downloading message or quoted-reply attachments in non-private chats.
 - **Usage ledger**: Provider turns append to `<stateDir>/usage.jsonl` (mode `0600`, reasoning tokens counted as output). Query session totals in chat with `/usage` (alias `/cost`) or multi-day totals from the terminal with `picoclaw usage --days 7 [--json]`.
-- **AST exec risk classifier & interactive approval**: `pkg/tools/shell_ast.go` parses commands with pure-Go `mvdan.cc/sh/v3` (Bash variant), normalizes ANSI-C quotes / backslash escapes / flags `$IFS` expansion, and classifies into `RiskSafe`, `RiskUnknown`, `RiskHighRisk` (including `rm` non-`-rf`, `rmdir`, `unlink`, `shred`), or `RiskBlocked` (`rm -rf`, `mkfs`, `dd if=`, etc.). Configure `tools.exec.unknown_command_policy` (`"block"` default, `"ask"`, or `"allow"`), `tools.exec.approval_timeout_seconds` (`60`, clamped `[10, 300]`), `tools.exec.approval_always_scope` (`"command"` default or `"session"`), `tools.exec.approval_always_ttl_minutes` (`60`, clamped `[1, 1440]`), and `tools.exec.sandbox` (`"none"` default or `"bwrap"` Linux bubblewrap isolation keeping workspace read-write, network online, `/tmp` isolated, and hiding `.picoclaw/config.json`, `.security.yml`, `~/.ssh`, `~/.gnupg`, `~/.aws`). In `"ask"` mode, Telegram renders an HTML monospace approval card (command redacted via `pkg/redact.Text`, workspace prefix shortened to `./`) with **Approve / Deny** buttons plus an **Allow (TTL)** button strictly for `RiskUnknown` only (never `RiskHighRisk` or `RiskBlocked`). Cron and non-interactive channels fail closed.
+- **AST exec risk classifier & interactive approval**: `pkg/tools/shell_ast.go` and `pkg/tools/shell_heredoc.go` parse commands with pure-Go `mvdan.cc/sh/v3` (Bash variant), normalize ANSI-C quotes / backslash escapes / flag `$IFS` expansion, mask quoted heredocs conservatively only for safe pure-data pipelines, and classify into `RiskSafe`, `RiskUnknown` (including inline eval such as `python`/`python3 -c` / combined flags / heredoc and `node -e` / `--eval=` / `-p` / `--print=` / combined flags / heredoc), `RiskHighRisk` (including `rm` non-`-rf`, `rmdir`, `unlink`, `shred`), or `RiskBlocked` (`rm -rf`, `mkfs`, `dd if=`, etc.). Configure `tools.exec.unknown_command_policy` (`"block"` default, `"ask"`, or `"allow"`), `tools.exec.approval_timeout_seconds` (`60`, clamped `[10, 300]`), `tools.exec.approval_always_scope` (`"command"` default or `"session"`), `tools.exec.approval_always_ttl_minutes` (`60`, clamped `[1, 1440]`), `tools.exec.sandbox` (`"none"` default or `"bwrap"` Linux bubblewrap isolation using a minimal read-only system allowlist with no `--ro-bind / /`, canonical symlink-resolved read-write workspace with `HOME=<workspace>`, isolated `/tmp`, online network, masked `.picoclaw/config.json`, `.security.yml`, `~/.ssh`, `~/.gnupg`, `~/.aws`, fail-closed startup canary probe `ProbeBwrapSandbox`, and `background=true` parity rejecting `pty=true`), plus optional `tools.exec.sandbox_ro_binds` and `tools.exec.sandbox_rw_binds` (expanding `~/` and symlinks, synced to `guardCommand` while keeping `IsSecretPath` blocked). In `"ask"` mode, Telegram renders an HTML monospace approval card (command redacted via `pkg/redact.Text`, workspace prefix shortened to `./`) with **Approve / Deny** buttons plus an **Allow (TTL)** button strictly for `RiskUnknown` only (never `RiskHighRisk` or `RiskBlocked`). Cron and non-interactive channels fail closed.
 - **Native `grep_search`, secret-file guard, and scratch cleanup**: `grep_search` (`pkg/tools/fs/grep_search.go`) provides pure-Go regex search (`path:LINE: content`, skipping `.git`, `node_modules`, `.cache`, binary files, and secret paths). `IsSecretPath` (`pkg/tools/secret_guard.go`) hard-blocks credential files across tools, and `PruneWorkspaceScratch` (`pkg/tools/workspace_cleanup.go`) prunes `<workspace>/tmp/` (`7d`) and `<workspace>/.artifacts/` (`24h`).
