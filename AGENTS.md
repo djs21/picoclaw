@@ -105,7 +105,7 @@ describe.
     external `message` tool calls; `channels.ErrNoActiveConnections` (`pkg/channels/errors.go`,
     `pkg/channels/manager.go`, `pkg/channels/events.go`) downgrades disconnected Pico
     session drops to 60s-throttled warnings + debug logs/events.
-  - AST-first `exec` guard, `bwrap` hardening & loop-stop reporting (`exec-guard-and-bwrap`):
+  - `v0.9.5` AST-first `exec` guard, `bwrap` hardening & loop-stop reporting (`exec-guard-and-bwrap`):
     conservative quoted heredoc masking (`pkg/tools/shell_heredoc.go`, full pipeline
     evaluation, no `CmdSubst` masking, unsafe `sed`/`sort`/`rg` rejection), inline-eval
     `RiskUnknown` detection (`python`/`python3 -c`/combined flags/heredoc,
