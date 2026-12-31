@@ -26,6 +26,43 @@ func mustSetupSSHKey(t *testing.T) {
 	t.Setenv("PICOCLAW_SSH_KEY_PATH", keyPath)
 }
 
+func TestExecTimeoutCeiling(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		cfg  ExecConfig
+		want int64
+	}{
+		{"inherit", ExecConfig{TimeoutSeconds: 60}, 60},
+		{"override", ExecConfig{TimeoutSeconds: 60, MaxTimeoutSeconds: 300}, 300},
+		{"no ceiling", ExecConfig{}, 0},
+		{"negative", ExecConfig{TimeoutSeconds: 60, MaxTimeoutSeconds: -1}, 0},
+		{"overflow", ExecConfig{TimeoutSeconds: 60, MaxTimeoutSeconds: 9223372037}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.cfg.EffectiveMaxTimeoutSeconds(); got != tc.want {
+				t.Fatalf("effective ceiling = %d, want %d", got, tc.want)
+			}
+		})
+	}
+
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"version":3,"tools":{"exec":{"timeout_seconds":60,"max_timeout_seconds":180}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PICOCLAW_TOOLS_EXEC_MAX_TIMEOUT_SECONDS", "300")
+	cfg, err := LoadConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Tools.Exec.TimeoutSeconds != 60 || cfg.Tools.Exec.EffectiveMaxTimeoutSeconds() != 300 {
+		t.Fatalf("unexpected timeout defaults: %+v", cfg.Tools.Exec)
+	}
+	t.Setenv("PICOCLAW_TOOLS_EXEC_MAX_TIMEOUT_SECONDS", "-1")
+	if _, err := LoadConfig(path); err == nil || !strings.Contains(err.Error(), "tools.exec.max_timeout_seconds") {
+		t.Fatalf("expected invalid ceiling error, got %v", err)
+	}
+}
+
 func TestAgentModelConfig_UnmarshalString(t *testing.T) {
 	var m AgentModelConfig
 	if err := json.Unmarshal([]byte(`"gpt-4"`), &m); err != nil {

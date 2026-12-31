@@ -996,6 +996,7 @@ type ExecConfig struct {
 	CustomDenyPatterns     []string `                                 json:"custom_deny_patterns"     env:"PICOCLAW_TOOLS_EXEC_CUSTOM_DENY_PATTERNS"`
 	CustomAllowPatterns    []string `                                 json:"custom_allow_patterns"    env:"PICOCLAW_TOOLS_EXEC_CUSTOM_ALLOW_PATTERNS"`
 	TimeoutSeconds         int      `                                 json:"timeout_seconds"          env:"PICOCLAW_TOOLS_EXEC_TIMEOUT_SECONDS"`          // 0 means use default (60s)
+	MaxTimeoutSeconds      int64    `json:"max_timeout_seconds" env:"PICOCLAW_TOOLS_EXEC_MAX_TIMEOUT_SECONDS"` // 0 inherits timeout_seconds for explicit overrides
 	MaxOutputChars         int      `                                 json:"max_output_chars"         env:"PICOCLAW_TOOLS_EXEC_MAX_OUTPUT_CHARS"`         // 0 means use dynamic model-aware budget
 	UnknownCommandPolicy     string   `                                 json:"unknown_command_policy"      env:"PICOCLAW_TOOLS_EXEC_UNKNOWN_COMMAND_POLICY"`      // "block" (default), "ask", or "allow"
 	ApprovalTimeoutSeconds   int      `                                 json:"approval_timeout_seconds"    env:"PICOCLAW_TOOLS_EXEC_APPROVAL_TIMEOUT_SECONDS"`    // 0 means default (60s), clamped [10, 300]
@@ -1004,6 +1005,18 @@ type ExecConfig struct {
 	Sandbox                  string   `                                 json:"sandbox"                     env:"PICOCLAW_TOOLS_EXEC_SANDBOX"`                     // "none" (default) or "bwrap"
 	SandboxROBinds           []string `                                 json:"sandbox_ro_binds"            env:"PICOCLAW_TOOLS_EXEC_SANDBOX_RO_BINDS"`            // extra read-only host binds when sandbox="bwrap"
 	SandboxRWBinds           []string `                                 json:"sandbox_rw_binds"            env:"PICOCLAW_TOOLS_EXEC_SANDBOX_RW_BINDS"`            // extra read-write host binds when sandbox="bwrap"
+}
+
+// EffectiveMaxTimeoutSeconds returns the override ceiling, or zero if overrides are disabled.
+func (c ExecConfig) EffectiveMaxTimeoutSeconds() int64 {
+	seconds := c.MaxTimeoutSeconds
+	if seconds == 0 {
+		seconds = int64(c.TimeoutSeconds)
+	}
+	if seconds < 1 || seconds > (1<<63-1)/int64(time.Second) {
+		return 0
+	}
+	return seconds
 }
 
 // EffectiveSandbox returns normalized sandbox backend ("none" or "bwrap").
@@ -1506,6 +1519,9 @@ func LoadConfig(path string) (*Config, error) {
 
 	if err = env.Parse(cfg); err != nil {
 		return nil, err
+	}
+	if cfg.Tools.Exec.MaxTimeoutSeconds != 0 && cfg.Tools.Exec.EffectiveMaxTimeoutSeconds() == 0 {
+		return nil, errors.New("tools.exec.max_timeout_seconds must be zero or a positive number of seconds representable as a duration")
 	}
 	applySkillsRegistryEnvCompat(cfg)
 
