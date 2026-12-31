@@ -1369,6 +1369,16 @@ func (t *ExecTool) executeSendKeys(args map[string]any) *ToolResult {
 	}
 }
 
+// expandWindowsPaths expands PowerShell ($env:VAR), CMD (%VAR%), and ~
+// references to concrete paths before workspace containment checks on Windows.
+func expandWindowsPaths(cmd, homeDir string) string {
+	cmd = expandPowerShellEnvVars(cmd)
+	if homeDir != "" {
+		cmd = strings.ReplaceAll(cmd, "~", filepath.FromSlash(homeDir))
+	}
+	return cmd
+}
+
 // expandPowerShellEnvVars expands environment variable syntax used by both
 // PowerShell ($env:VAR) and CMD (%VAR%) to their actual values.
 func expandPowerShellEnvVars(cmd string) string {
@@ -1432,7 +1442,16 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 		}
 	}
 
-	maskedCmd, parseOK := maskSafeQuotedHeredocs(cmd)
+	rawProg, parseOK := parseBashAST(cmd)
+	maskedCmd := cmd
+	maskedProg := rawProg
+	maskedParseOK := parseOK
+	if parseOK && rawProg != nil {
+		maskedCmd = maskSafeQuotedHeredocsAST(cmd, rawProg)
+		if maskedCmd != cmd {
+			maskedProg, maskedParseOK = parseBashAST(maskedCmd)
+		}
+	}
 	maskedLower := strings.ToLower(maskedCmd)
 
 	// Default deny patterns run on the conservatively-masked command string.
@@ -1445,8 +1464,8 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 	// On AST parse success (Unix), enforce eval invocations and shell pipe sinks
 	// structurally so prose (echo "eval ...") stays allowed while real eval and
 	// pipe-to-shell commands stay blocked even for write/send-keys or allow mode.
-	if len(t.denyPatterns) > 0 && parseOK && runtime.GOOS != "windows" {
-		if prog, ok := parseBashAST(maskedCmd); ok && astHasEvalOrShellSink(prog) {
+	if len(t.denyPatterns) > 0 && maskedParseOK && maskedProg != nil && runtime.GOOS != "windows" {
+		if astHasEvalOrShellSink(maskedProg) {
 			return "Command blocked by safety guard (dangerous pattern detected)"
 		}
 	}
@@ -1500,35 +1519,30 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 		// file:// URIs are still validated against the workspace boundary.
 		webSchemes := []string{"http:", "https:", "ftp:", "ftps:", "sftp:", "ssh:", "git:"}
 
-		// On Windows, expand ~ and PowerShell environment variables ($env:VAR) before path checking
+		// On Windows, expand ~ and PowerShell/CMD environment variables before regex path checking.
 		if runtime.GOOS == "windows" {
-			// Expand PowerShell environment variables ($env:VAR and ${env:VAR})
-			cmd = expandPowerShellEnvVars(cmd)
-			// Also expand ~ for completeness
-			if home, err := os.UserHomeDir(); err == nil {
-				cmd = strings.ReplaceAll(cmd, "~", filepath.FromSlash(home))
-			}
+			home, _ := os.UserHomeDir()
+			cmd = expandWindowsPaths(cmd, home)
+			maskedCmd = expandWindowsPaths(maskedCmd, home)
 		}
 
-		if runtime.GOOS != "windows" && parseOK {
-			candidates, astOK := extractASTPathCandidates(maskedCmd)
-			if astOK {
-				for _, cand := range candidates {
-					if isWebURLWord(cand.rawPath, webSchemes) || isSchemelessDomainPath(cand.rawPath, cwd) {
-						continue
-					}
-					if msg := checkWorkspacePathCandidate(
-						cand.rawPath,
-						cwdPath,
-						workspaceRoot,
-						cand.isRedirect,
-						t.allowedPathPatterns,
-					); msg != "" {
-						return msg
-					}
+		if runtime.GOOS != "windows" && maskedParseOK && maskedProg != nil {
+			candidates := extractASTPathCandidatesFromAST(maskedCmd, maskedProg, 0)
+			for _, cand := range candidates {
+				if isWebURLWord(cand.rawPath, webSchemes) || isSchemelessDomainPath(cand.rawPath, cwd) {
+					continue
 				}
-				return ""
+				if msg := checkWorkspacePathCandidate(
+					cand.rawPath,
+					cwdPath,
+					workspaceRoot,
+					cand.isRedirect,
+					t.allowedPathPatterns,
+				); msg != "" {
+					return msg
+				}
 			}
+			return ""
 		}
 
 		matchIndices := absolutePathPattern.FindAllStringIndex(maskedCmd, -1)

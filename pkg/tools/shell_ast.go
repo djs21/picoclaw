@@ -366,13 +366,13 @@ func classifyCallExpr(call *syntax.CallExpr, res *ASTClassification) {
 		return
 	}
 	if exe == "python" || exe == "python3" {
-		if isPythonInlineEval(args) {
+		if _, ok := pythonInlineEvalCode(args); ok {
 			res.raiseExe(RiskUnknown, exe, fmt.Sprintf("inline script evaluation requires approval: %s -c", exe))
 			return
 		}
 	}
 	if exe == "node" {
-		if flag, ok := nodeInlineEvalFlag(args); ok {
+		if flag, _, ok := nodeInlineEvalInfo(args); ok {
 			res.raiseExe(RiskUnknown, exe, fmt.Sprintf("inline script evaluation requires approval: %s %s", exe, flag))
 			return
 		}
@@ -396,11 +396,11 @@ func stmtHasHeredoc(stmt *syntax.Stmt) bool {
 	return false
 }
 
-func isPythonInlineEval(args []string) bool {
+func pythonInlineEvalCode(args []string) (string, bool) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if a == "--" || a == "-" || !strings.HasPrefix(a, "-") {
-			return false
+			return "", false
 		}
 		if strings.HasPrefix(a, "--") {
 			if a == "--check-hash-based-pycs" {
@@ -411,9 +411,15 @@ func isPythonInlineEval(args []string) bool {
 		for j := 1; j < len(a); j++ {
 			switch a[j] {
 			case 'c':
-				return true
+				if j+1 < len(a) {
+					return a[j+1:], true
+				}
+				if i+1 < len(args) {
+					return args[i+1], true
+				}
+				return "", true
 			case 'm':
-				return false
+				return "", false
 			case 'W', 'X':
 				if j+1 >= len(a) {
 					i++
@@ -422,17 +428,26 @@ func isPythonInlineEval(args []string) bool {
 			}
 		}
 	}
-	return false
+	return "", false
 }
 
-func nodeInlineEvalFlag(args []string) (string, bool) {
+func nodeInlineEvalInfo(args []string) (string, string, bool) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if a == "--" || a == "-" || !strings.HasPrefix(a, "-") {
-			return "", false
+			return "", "", false
 		}
-		if a == "--eval" || strings.HasPrefix(a, "--eval=") || a == "--print" || strings.HasPrefix(a, "--print=") {
-			return a, true
+		if a == "--eval" || a == "--print" {
+			if i+1 < len(args) {
+				return a, args[i+1], true
+			}
+			return a, "", true
+		}
+		if strings.HasPrefix(a, "--eval=") {
+			return a, strings.TrimPrefix(a, "--eval="), true
+		}
+		if strings.HasPrefix(a, "--print=") {
+			return a, strings.TrimPrefix(a, "--print="), true
 		}
 		if a == "--require" || a == "--loader" || a == "--import" || a == "--conditions" {
 			i++
@@ -444,13 +459,46 @@ func nodeInlineEvalFlag(args []string) (string, bool) {
 		for j := 1; j < len(a); j++ {
 			switch a[j] {
 			case 'e', 'p':
-				return a, true
+				if j+1 < len(a) {
+					// Distinguish attached code (node -e"1+1") from combined short flags (node -pe "1+1").
+					rest := a[j+1:]
+					if rest == "e" || rest == "p" || rest == "i" {
+						if i+1 < len(args) {
+							return a, args[i+1], true
+						}
+						return a, "", true
+					}
+					return a, rest, true
+				}
+				if i+1 < len(args) {
+					return a, args[i+1], true
+				}
+				return a, "", true
 			case 'r', 'C':
 				if j+1 >= len(a) {
 					i++
 				}
 				j = len(a)
 			}
+		}
+	}
+	return "", "", false
+}
+
+func shellInlineCommand(args []string) (string, bool) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" || a == "-" || !strings.HasPrefix(a, "-") {
+			return "", false
+		}
+		if strings.HasPrefix(a, "--") {
+			continue
+		}
+		if strings.ContainsRune(a[1:], 'c') {
+			if i+1 < len(args) {
+				return args[i+1], true
+			}
+			return "", true
 		}
 	}
 	return "", false
@@ -613,43 +661,235 @@ type astPathCandidate struct {
 	isRedirect bool
 }
 
+const maxASTPathRecursionDepth = 3
+
+var embeddedPathOrURLPattern = regexp.MustCompile(
+	`[a-zA-Z][a-zA-Z0-9+.-]*://[^\s'"` + "`" + `(),;]+|~/[^\s'"` + "`" + `(),;]+|/[^\s'"` + "`" + `(),;]+`,
+)
+
 // extractASTPathCandidates parses command with mvdan.cc/sh/v3/syntax (Bash)
-// and returns normalized path-like word literals from CallExpr args and
-// non-heredoc Redirect targets. Returns ok=false if parsing fails.
+// and returns normalized path-like word literals from CallExpr args/assigns,
+// WordIter items, TestClause expressions, Redirect targets, unmasked heredoc
+// bodies, and inline code interpreter scripts. Returns ok=false if parsing fails.
 func extractASTPathCandidates(command string) ([]astPathCandidate, bool) {
 	trimmed := strings.TrimSpace(command)
 	if trimmed == "" {
 		return nil, true
 	}
 
-	parser := syntax.NewParser(syntax.Variant(syntax.LangBash))
-	prog, err := parser.Parse(strings.NewReader(trimmed), "exec")
-	if err != nil {
+	prog, ok := parseBashAST(command)
+	if !ok {
 		return nil, false
 	}
+	return extractASTPathCandidatesFromAST(command, prog, 0), true
+}
 
+func extractASTPathCandidatesFromAST(source string, prog *syntax.File, depth int) []astPathCandidate {
+	if prog == nil {
+		return nil
+	}
 	var candidates []astPathCandidate
+	appendWord := func(w *syntax.Word, isRedirect bool) {
+		if w == nil {
+			return
+		}
+		word := normalizeASTWord(w)
+		if cand, ok := normalizeWordPathCandidate(word); ok {
+			candidates = append(candidates, astPathCandidate{rawPath: cand, isRedirect: isRedirect})
+		}
+	}
+	appendCodeText := func(exe, code string) {
+		if strings.TrimSpace(code) == "" {
+			return
+		}
+		if _, isShell := shellInterpreters[exe]; isShell && depth < maxASTPathRecursionDepth {
+			if subProg, ok := parseBashAST(code); ok {
+				candidates = append(candidates, extractASTPathCandidatesFromAST(code, subProg, depth+1)...)
+				return
+			}
+		}
+		candidates = append(candidates, scanEmbeddedPathTokens(code)...)
+	}
+
 	syntax.Walk(prog, func(node syntax.Node) bool {
 		switch n := node.(type) {
 		case *syntax.CallExpr:
+			for _, assign := range n.Assigns {
+				if assign != nil {
+					appendWord(assign.Value, false)
+				}
+			}
+			words := make([]string, 0, len(n.Args))
 			for _, arg := range n.Args {
-				word := normalizeASTWord(arg)
-				if cand, ok := normalizeWordPathCandidate(word); ok {
+				words = append(words, normalizeASTWord(arg))
+			}
+			if len(words) == 0 {
+				return true
+			}
+			exe := strings.ToLower(filepath.Base(words[0]))
+			args := words[1:]
+
+			// Always inspect the executable itself (e.g. /outside/bin).
+			if cand, ok := normalizeWordPathCandidate(words[0]); ok {
+				candidates = append(candidates, astPathCandidate{rawPath: cand})
+			}
+
+			// Handle inline scripts for shell and code interpreters instead of
+			// treating multi-word code strings as single relative filenames.
+			if _, isShell := shellInterpreters[exe]; isShell {
+				if code, ok := shellInlineCommand(args); ok {
+					appendCodeText(exe, code)
+				}
+			} else if exe == "python" || exe == "python3" {
+				if code, ok := pythonInlineEvalCode(args); ok {
+					appendCodeText(exe, code)
+				}
+			} else if exe == "node" {
+				if _, code, ok := nodeInlineEvalInfo(args); ok {
+					appendCodeText(exe, code)
+				}
+			} else if exe == "eval" {
+				for _, a := range args {
+					appendCodeText("sh", a)
+				}
+			} else if exe == "perl" || exe == "ruby" || exe == "php" {
+				for i := 0; i < len(args); i++ {
+					if args[i] == "--" {
+						break
+					}
+					if args[i] == "-e" || args[i] == "-r" {
+						if i+1 < len(args) {
+							appendCodeText(exe, args[i+1])
+							i++
+						}
+					} else if !strings.HasPrefix(args[i], "-") {
+						break
+					}
+				}
+			} else if exe == "awk" || exe == "gawk" || exe == "mawk" {
+				sawProg := false
+				for i := 0; i < len(args); i++ {
+					a := args[i]
+					if a == "--" {
+						break
+					}
+					if a == "-f" || a == "-F" || a == "-v" {
+						i++
+						continue
+					}
+					if strings.HasPrefix(a, "-") {
+						continue
+					}
+					if !sawProg {
+						sawProg = true
+						appendCodeText(exe, a)
+						continue
+					}
+					if cand, ok := normalizeWordPathCandidate(a); ok {
+						candidates = append(candidates, astPathCandidate{rawPath: cand})
+					}
+				}
+				return true
+			}
+
+			for _, w := range args {
+				if cand, ok := normalizeWordPathCandidate(w); ok {
 					candidates = append(candidates, astPathCandidate{rawPath: cand})
 				}
 			}
+		case *syntax.WordIter:
+			for _, item := range n.Items {
+				appendWord(item, false)
+			}
+		case *syntax.UnaryTest:
+			if w, ok := n.X.(*syntax.Word); ok {
+				appendWord(w, false)
+			}
+		case *syntax.BinaryTest:
+			if w, ok := n.X.(*syntax.Word); ok {
+				appendWord(w, false)
+			}
+			if w, ok := n.Y.(*syntax.Word); ok {
+				appendWord(w, false)
+			}
 		case *syntax.Redirect:
-			if n.Op == syntax.Hdoc || n.Op == syntax.DashHdoc || n.Word == nil {
+			if n.Op == syntax.Hdoc || n.Op == syntax.DashHdoc {
+				if n.Hdoc != nil {
+					body := heredocBodyText(source, n.Hdoc)
+					if body != "" && strings.TrimSpace(body) != "[quoted heredoc omitted]" {
+						candidates = append(candidates, scanEmbeddedPathTokens(body)...)
+					}
+				}
 				return true
 			}
-			word := normalizeASTWord(n.Word)
-			if cand, ok := normalizeWordPathCandidate(word); ok {
-				candidates = append(candidates, astPathCandidate{rawPath: cand, isRedirect: true})
-			}
+			appendWord(n.Word, true)
 		}
 		return true
 	})
-	return candidates, true
+	return candidates
+}
+
+func heredocBodyText(source string, hdoc *syntax.Word) string {
+	if hdoc == nil {
+		return ""
+	}
+	if source != "" {
+		start := int(hdoc.Pos().Offset())
+		end := int(hdoc.End().Offset())
+		if start >= 0 && end > start && end <= len(source) {
+			return source[start:end]
+		}
+	}
+	return normalizeASTWord(hdoc)
+}
+
+func scanEmbeddedPathTokens(text string) []astPathCandidate {
+	indices := embeddedPathOrURLPattern.FindAllStringIndex(text, -1)
+	if len(indices) == 0 {
+		return nil
+	}
+	out := make([]astPathCandidate, 0, len(indices))
+	for _, loc := range indices {
+		raw := strings.TrimRight(text[loc[0]:loc[1]], ";,)]}|&<>")
+		if raw == "" {
+			continue
+		}
+		if strings.Contains(raw, "://") {
+			if strings.HasPrefix(raw, "file://") {
+				rest := strings.TrimPrefix(raw, "file://")
+				if strings.HasPrefix(rest, "localhost/") {
+					rest = strings.TrimPrefix(rest, "localhost")
+				}
+				if rest != "" {
+					out = append(out, astPathCandidate{rawPath: rest})
+				}
+			}
+			// Skip http://, https://, and other non-file URI schemes.
+			continue
+		}
+		if raw[0] == '/' && loc[0] > 0 {
+			prev := text[loc[0]-1]
+			if isEmbeddedWordChar(prev) {
+				// Skip arithmetic division (10/2), regex separators, and relative segments.
+				continue
+			}
+		}
+		if raw[0] == '~' && loc[0] > 0 {
+			prev := text[loc[0]-1]
+			if isEmbeddedWordChar(prev) {
+				continue
+			}
+		}
+		out = append(out, astPathCandidate{rawPath: raw})
+	}
+	return out
+}
+
+func isEmbeddedWordChar(b byte) bool {
+	return (b >= 'a' && b <= 'z') ||
+		(b >= 'A' && b <= 'Z') ||
+		(b >= '0' && b <= '9') ||
+		b == '_' || b == '.'
 }
 
 func normalizeWordPathCandidate(word string) (string, bool) {
@@ -669,6 +909,9 @@ func normalizeWordPathCandidate(word string) (string, bool) {
 	}
 	if strings.HasPrefix(w, "file://") {
 		rest := strings.TrimPrefix(w, "file://")
+		if strings.HasPrefix(rest, "localhost/") {
+			rest = strings.TrimPrefix(rest, "localhost")
+		}
 		if rest != "" {
 			return rest, true
 		}
@@ -676,7 +919,7 @@ func normalizeWordPathCandidate(word string) (string, bool) {
 	if strings.HasPrefix(w, "/") || strings.HasPrefix(w, "~/") || strings.HasPrefix(w, "./") || strings.HasPrefix(w, "../") {
 		return w, true
 	}
-	if strings.Contains(w, "/") && !strings.Contains(w, "://") {
+	if strings.Contains(w, "/") && !strings.Contains(w, "://") && !strings.ContainsAny(w, " \t\r\n") {
 		return w, true
 	}
 	return "", false
