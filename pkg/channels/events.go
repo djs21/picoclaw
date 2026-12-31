@@ -1,6 +1,8 @@
 package channels
 
 import (
+	"errors"
+
 	"github.com/sipeed/picoclaw/pkg/bus"
 	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
 )
@@ -113,21 +115,19 @@ func (m *Manager) publishOutboundFailed(
 	err error,
 	media bool,
 ) {
-	payload := ChannelOutboundPayload{
-		Media:            media,
-		ContentLen:       len([]rune(msg.Content)),
-		ReplyToMessageID: msg.ReplyToMessageID,
-		Retries:          maxRetries,
-	}
-	if err != nil {
-		payload.Error = err.Error()
-	}
+	severity, retries, errMsg := outboundFailureMeta(err)
 	m.publishChannelEvent(
 		runtimeevents.KindChannelMessageOutboundFailed,
 		channelName,
 		scopeFromOutboundContext(msg.Context),
-		runtimeevents.SeverityError,
-		payload,
+		severity,
+		ChannelOutboundPayload{
+			Media:            media,
+			ContentLen:       len([]rune(msg.Content)),
+			ReplyToMessageID: msg.ReplyToMessageID,
+			Error:            errMsg,
+			Retries:          retries,
+		},
 	)
 }
 
@@ -166,20 +166,29 @@ func (m *Manager) publishOutboundMediaFailed(
 	msg bus.OutboundMediaMessage,
 	err error,
 ) {
-	payload := ChannelOutboundPayload{
-		Media:   true,
-		Retries: maxRetries,
-	}
-	if err != nil {
-		payload.Error = err.Error()
-	}
+	severity, retries, errMsg := outboundFailureMeta(err)
 	m.publishChannelEvent(
 		runtimeevents.KindChannelMessageOutboundFailed,
 		channelName,
 		scopeFromOutboundContext(msg.Context),
-		runtimeevents.SeverityError,
-		payload,
+		severity,
+		ChannelOutboundPayload{
+			Media:   true,
+			Error:   errMsg,
+			Retries: retries,
+		},
 	)
+}
+
+func outboundFailureMeta(err error) (runtimeevents.Severity, int, string) {
+	var errMsg string
+	if err != nil {
+		errMsg = err.Error()
+	}
+	if errors.Is(err, ErrNoActiveConnections) {
+		return runtimeevents.SeverityDebug, 0, errMsg
+	}
+	return runtimeevents.SeverityError, maxRetries, errMsg
 }
 
 func scopeFromOutboundContext(ctx bus.InboundContext) runtimeevents.Scope {

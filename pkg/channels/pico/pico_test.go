@@ -733,6 +733,57 @@ func TestBroadcastToSession_TargetsOnlyRequestedSession(t *testing.T) {
 	}
 }
 
+func TestSend_NoActiveConnectionsWrapsBothSentinels(t *testing.T) {
+	ch := newTestPicoChannel(t)
+	store := media.NewFileMediaStore()
+	ch.SetMediaStore(store)
+	if err := ch.Start(context.Background()); err != nil {
+		t.Fatalf("Start() error = %v", err)
+	}
+	defer ch.Stop(context.Background())
+
+	_, err := ch.Send(context.Background(), bus.OutboundMessage{
+		Context: bus.NewOutboundContext("pico", "pico:absent-session", ""),
+		ChatID:  "pico:absent-session",
+		Content: "hello",
+	})
+	if !errors.Is(err, channels.ErrNoActiveConnections) {
+		t.Fatalf("Send() error = %v, want ErrNoActiveConnections", err)
+	}
+	if !errors.Is(err, channels.ErrSendFailed) {
+		t.Fatalf("Send() error = %v, want ErrSendFailed", err)
+	}
+
+	localPath := filepath.Join(t.TempDir(), "report.txt")
+	if err := os.WriteFile(localPath, []byte("attachment body"), 0o600); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+	ref, err := store.Store(localPath, media.MediaMeta{
+		Filename:    "report.txt",
+		ContentType: "text/plain",
+	}, "test-scope")
+	if err != nil {
+		t.Fatalf("Store() error = %v", err)
+	}
+
+	_, err = ch.SendMedia(context.Background(), bus.OutboundMediaMessage{
+		Context: bus.NewOutboundContext("pico", "pico:absent-session", ""),
+		ChatID:  "pico:absent-session",
+		Parts: []bus.MediaPart{{
+			Ref:         ref,
+			Type:        "file",
+			Filename:    "report.txt",
+			ContentType: "text/plain",
+		}},
+	})
+	if !errors.Is(err, channels.ErrNoActiveConnections) {
+		t.Fatalf("SendMedia() error = %v, want ErrNoActiveConnections", err)
+	}
+	if !errors.Is(err, channels.ErrSendFailed) {
+		t.Fatalf("SendMedia() error = %v, want ErrSendFailed", err)
+	}
+}
+
 func TestSendMedia_ResolvesMediaBeforeDelivery(t *testing.T) {
 	ch := newTestPicoChannel(t)
 	store := media.NewFileMediaStore()

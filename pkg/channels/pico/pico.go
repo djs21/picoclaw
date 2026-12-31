@@ -976,7 +976,12 @@ func (c *PicoChannel) broadcastToSession(chatID string, msg PicoMessage) error {
 	}
 
 	if !sent {
-		return fmt.Errorf("no active connections for session %s: %w", sessionID, channels.ErrSendFailed)
+		return fmt.Errorf(
+			"no active connections for session %s: %w (%w)",
+			sessionID,
+			channels.ErrNoActiveConnections,
+			channels.ErrSendFailed,
+		)
 	}
 	return nil
 }

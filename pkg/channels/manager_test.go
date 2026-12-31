@@ -2,8 +2,11 @@ package channels
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,6 +18,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/config"
 	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
+	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/media"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
@@ -3434,5 +3438,194 @@ func TestSplitMarkerStreamerForwardsTurnUsage(t *testing.T) {
 	}
 	if inner.inputTokens != 1234 || inner.outputTokens != 567 {
 		t.Errorf("inner usage = (%d, %d), want (1234, 567)", inner.inputTokens, inner.outputTokens)
+	}
+}
+
+func countChannelLogLevels(t *testing.T, logPath string) (errorCount, warnCount, debugCount int, raw string) {
+	t.Helper()
+	b, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("ReadFile(%s): %v", logPath, err)
+	}
+	raw = string(b)
+	for _, line := range strings.Split(strings.TrimSpace(raw), "\n") {
+		if line == "" {
+			continue
+		}
+		var entry map[string]any
+		if err := json.Unmarshal([]byte(line), &entry); err != nil {
+			t.Fatalf("unmarshal log line %q: %v", line, err)
+		}
+		if entry["component"] != "channels" {
+			continue
+		}
+		switch entry["level"] {
+		case "error":
+			errorCount++
+		case "warn":
+			warnCount++
+		case "debug":
+			debugCount++
+		}
+	}
+	return errorCount, warnCount, debugCount, raw
+}
+
+func TestSendWithRetry_NoActiveConnectionsQuietAndThrottled(t *testing.T) {
+	prevLevel := logger.GetLevel()
+	logger.SetLevel(logger.DEBUG)
+	defer logger.SetLevel(prevLevel)
+
+	logPath := filepath.Join(t.TempDir(), "channels.log")
+	if err := logger.EnableFileLogging(logPath); err != nil {
+		t.Fatalf("EnableFileLogging: %v", err)
+	}
+	defer logger.DisableFileLogging()
+
+	eventBus := runtimeevents.NewBus()
+	defer func() {
+		if err := eventBus.Close(); err != nil {
+			t.Errorf("event bus close failed: %v", err)
+		}
+	}()
+	_, eventsCh, err := eventBus.Channel().OfKind(
+		runtimeevents.KindChannelMessageOutboundFailed,
+	).SubscribeChan(t.Context(), runtimeevents.SubscribeOptions{Name: "no-active-conns", Buffer: 16})
+	if err != nil {
+		t.Fatalf("SubscribeChan failed: %v", err)
+	}
+
+	m := newTestManager()
+	m.runtimeEvents = eventBus
+
+	var callCount int
+	w := &channelWorker{
+		ch: &mockChannel{
+			sendFn: func(_ context.Context, msg bus.OutboundMessage) error {
+				callCount++
+				return fmt.Errorf("no active connections for %s: %w (%w)", msg.ChatID, ErrNoActiveConnections, ErrSendFailed)
+			},
+		},
+		limiter: rate.NewLimiter(rate.Inf, 1),
+	}
+
+	for i := range 10 {
+		m.sendWithRetry(
+			context.Background(),
+			"pico",
+			w,
+			testOutboundMessage(bus.OutboundMessage{
+				Channel: "pico",
+				ChatID:  "pico:caltree",
+				Content: fmt.Sprintf("frame-%d", i),
+			}),
+		)
+	}
+	// A distinct session should get its own single warning.
+	m.sendWithRetry(
+		context.Background(),
+		"pico",
+		w,
+		testOutboundMessage(bus.OutboundMessage{
+			Channel: "pico",
+			ChatID:  "pico:other",
+			Content: "frame-other",
+		}),
+	)
+
+	if callCount != 11 {
+		t.Fatalf("Send calls = %d, want 11 (zero retries)", callCount)
+	}
+
+	for i := range 11 {
+		ev := receiveChannelRuntimeEvent(t, eventsCh)
+		if ev.Severity != runtimeevents.SeverityDebug {
+			t.Fatalf("event %d severity = %q, want %q", i, ev.Severity, runtimeevents.SeverityDebug)
+		}
+	}
+
+	errorCount, warnCount, debugCount, raw := countChannelLogLevels(t, logPath)
+	if errorCount != 0 {
+		t.Fatalf("channels error log count = %d, want 0\nlogs:\n%s", errorCount, raw)
+	}
+	if warnCount != 2 {
+		t.Fatalf("channels warn log count = %d, want 2 (1 per session)\nlogs:\n%s", warnCount, raw)
+	}
+	if debugCount < 9 {
+		t.Fatalf("channels debug log count = %d, want >= 9\nlogs:\n%s", debugCount, raw)
+	}
+}
+
+func TestSendMediaWithRetry_NoActiveConnectionsQuietAndThrottled(t *testing.T) {
+	prevLevel := logger.GetLevel()
+	logger.SetLevel(logger.DEBUG)
+	defer logger.SetLevel(prevLevel)
+
+	logPath := filepath.Join(t.TempDir(), "channels-media.log")
+	if err := logger.EnableFileLogging(logPath); err != nil {
+		t.Fatalf("EnableFileLogging: %v", err)
+	}
+	defer logger.DisableFileLogging()
+
+	eventBus := runtimeevents.NewBus()
+	defer func() {
+		if err := eventBus.Close(); err != nil {
+			t.Errorf("event bus close failed: %v", err)
+		}
+	}()
+	_, eventsCh, err := eventBus.Channel().OfKind(
+		runtimeevents.KindChannelMessageOutboundFailed,
+	).SubscribeChan(t.Context(), runtimeevents.SubscribeOptions{Name: "no-active-conns-media", Buffer: 8})
+	if err != nil {
+		t.Fatalf("SubscribeChan failed: %v", err)
+	}
+
+	m := newTestManager()
+	m.runtimeEvents = eventBus
+
+	var callCount int
+	ch := &mockMediaChannel{
+		sendMediaFn: func(_ context.Context, msg bus.OutboundMediaMessage) ([]string, error) {
+			callCount++
+			return nil, fmt.Errorf("no active connections for %s: %w (%w)", msg.ChatID, ErrNoActiveConnections, ErrSendFailed)
+		},
+	}
+	m.channels["pico"] = ch
+	m.workers["pico"] = &channelWorker{
+		ch:      ch,
+		limiter: rate.NewLimiter(rate.Inf, 1),
+	}
+
+	for range 3 {
+		err := m.SendMedia(context.Background(), testOutboundMediaMessage(bus.OutboundMediaMessage{
+			Channel: "pico",
+			ChatID:  "pico:caltree",
+			Parts:   []bus.MediaPart{{Ref: "media://abc"}},
+		}))
+		if !errors.Is(err, ErrNoActiveConnections) {
+			t.Fatalf("SendMedia() error = %v, want ErrNoActiveConnections", err)
+		}
+	}
+
+	if callCount != 3 {
+		t.Fatalf("SendMedia calls = %d, want 3 (zero retries)", callCount)
+	}
+
+	for i := range 3 {
+		ev := receiveChannelRuntimeEvent(t, eventsCh)
+		if ev.Severity != runtimeevents.SeverityDebug {
+			t.Fatalf("event %d severity = %q, want %q", i, ev.Severity, runtimeevents.SeverityDebug)
+		}
+	}
+
+	errorCount, warnCount, debugCount, raw := countChannelLogLevels(t, logPath)
+	if errorCount != 0 {
+		t.Fatalf("channels error log count = %d, want 0\nlogs:\n%s", errorCount, raw)
+	}
+	if warnCount != 1 {
+		t.Fatalf("channels warn log count = %d, want 1\nlogs:\n%s", warnCount, raw)
+	}
+	if debugCount < 2 {
+		t.Fatalf("channels debug log count = %d, want >= 2\nlogs:\n%s", debugCount, raw)
 	}
 }

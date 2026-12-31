@@ -18,4 +18,8 @@ var (
 	// ErrSendFailed indicates a permanent failure (e.g. invalid chat ID, 4xx non-429).
 	// Manager will not retry.
 	ErrSendFailed = errors.New("send failed")
+
+	// ErrNoActiveConnections indicates a session-scoped channel has zero live listeners.
+	// Manager will not retry and suppresses repeated error log spam.
+	ErrNoActiveConnections = errors.New("no active connections")
 )

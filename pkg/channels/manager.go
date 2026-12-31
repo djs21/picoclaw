@@ -39,9 +39,10 @@ const (
 	baseBackoff             = 500 * time.Millisecond
 	maxBackoff              = 8 * time.Second
 
-	janitorInterval = 10 * time.Second
-	typingStopTTL   = 5 * time.Minute
-	placeholderTTL  = 10 * time.Minute
+	janitorInterval        = 10 * time.Second
+	typingStopTTL          = 5 * time.Minute
+	placeholderTTL         = 10 * time.Minute
+	disconnectWarnCooldown = 60 * time.Second
 
 	streamAuxiliaryTombstoneTTL = 30 * time.Second
 )
@@ -101,6 +102,8 @@ type Manager struct {
 	reactionUndos             sync.Map          // "channel:chatID" → reactionEntry
 	streamActive              sync.Map          // streamSuppressionKey → true (set when streamer.Finalize sent the message)
 	streamAuxiliaryTombstones sync.Map          // streamSuppressionKey → time.Time (drops late auxiliary messages after stream final)
+	disconnectWarnMu          sync.Mutex
+	disconnectWarnedAt        map[string]time.Time
 	channelHashes             map[string]string // channel name → config hash
 }
 
@@ -1584,7 +1587,8 @@ func (m *Manager) sendWithRetry(
 		}
 
 		// Permanent failures — don't retry
-		if errors.Is(lastErr, ErrNotRunning) || errors.Is(lastErr, ErrSendFailed) {
+		if errors.Is(lastErr, ErrNotRunning) || errors.Is(lastErr, ErrSendFailed) ||
+			errors.Is(lastErr, ErrNoActiveConnections) {
 			break
 		}
 
@@ -1613,12 +1617,7 @@ func (m *Manager) sendWithRetry(
 	}
 
 	// All retries exhausted or permanent failure
-	logger.ErrorCF("channels", "Send failed", map[string]any{
-		"channel": name,
-		"chat_id": outboundMessageChatID(msg),
-		"error":   lastErr.Error(),
-		"retries": maxRetries,
-	})
+	m.logOutboundFailure(name, outboundMessageChatID(msg), lastErr, false)
 	m.publishOutboundFailed(name, msg, lastErr, false)
 
 	return nil, false
@@ -1779,7 +1778,8 @@ func (m *Manager) sendMediaWithRetry(
 		}
 
 		// Permanent failures — don't retry
-		if errors.Is(lastErr, ErrNotRunning) || errors.Is(lastErr, ErrSendFailed) {
+		if errors.Is(lastErr, ErrNotRunning) || errors.Is(lastErr, ErrSendFailed) ||
+			errors.Is(lastErr, ErrNoActiveConnections) {
 			break
 		}
 
@@ -1808,12 +1808,7 @@ func (m *Manager) sendMediaWithRetry(
 	}
 
 	// All retries exhausted or permanent failure
-	logger.ErrorCF("channels", "SendMedia failed", map[string]any{
-		"channel": name,
-		"chat_id": outboundMediaChatID(msg),
-		"error":   lastErr.Error(),
-		"retries": maxRetries,
-	})
+	m.logOutboundFailure(name, outboundMediaChatID(msg), lastErr, true)
 	m.publishOutboundMediaFailed(name, msg, lastErr)
 	return nil, lastErr
 }
@@ -1864,8 +1859,60 @@ func (m *Manager) runTTLJanitor(ctx context.Context) {
 				}
 				return true
 			})
+			m.pruneDisconnectWarned(now)
 		}
 	}
+}
+
+func (m *Manager) shouldWarnNoActiveConnections(channelName, chatID string, now time.Time) bool {
+	key := channelName + ":" + chatID
+	m.disconnectWarnMu.Lock()
+	defer m.disconnectWarnMu.Unlock()
+	if m.disconnectWarnedAt == nil {
+		m.disconnectWarnedAt = make(map[string]time.Time)
+	}
+	if last, ok := m.disconnectWarnedAt[key]; ok && now.Sub(last) < disconnectWarnCooldown {
+		return false
+	}
+	m.disconnectWarnedAt[key] = now
+	return true
+}
+
+func (m *Manager) pruneDisconnectWarned(now time.Time) {
+	m.disconnectWarnMu.Lock()
+	defer m.disconnectWarnMu.Unlock()
+	for key, warnedAt := range m.disconnectWarnedAt {
+		if now.Sub(warnedAt) >= disconnectWarnCooldown {
+			delete(m.disconnectWarnedAt, key)
+		}
+	}
+}
+
+func (m *Manager) logOutboundFailure(channelName, chatID string, err error, media bool) {
+	if errors.Is(err, ErrNoActiveConnections) {
+		fields := map[string]any{
+			"channel": channelName,
+			"chat_id": chatID,
+			"media":   media,
+			"error":   err.Error(),
+		}
+		if m.shouldWarnNoActiveConnections(channelName, chatID, time.Now()) {
+			logger.WarnCF("channels", "Outbound dropped: no active connections", fields)
+		} else {
+			logger.DebugCF("channels", "Outbound dropped: no active connections", fields)
+		}
+		return
+	}
+	msg := "Send failed"
+	if media {
+		msg = "SendMedia failed"
+	}
+	logger.ErrorCF("channels", msg, map[string]any{
+		"channel": channelName,
+		"chat_id": chatID,
+		"error":   err.Error(),
+		"retries": maxRetries,
+	})
 }
 
 func (m *Manager) GetChannel(name string) (Channel, bool) {

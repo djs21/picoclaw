@@ -17,7 +17,7 @@ func TestErrorsIs(t *testing.T) {
 }
 
 func TestErrorsIsAllTypes(t *testing.T) {
-	sentinels := []error{ErrNotRunning, ErrRateLimit, ErrTemporary, ErrSendFailed}
+	sentinels := []error{ErrNotRunning, ErrRateLimit, ErrTemporary, ErrSendFailed, ErrNoActiveConnections}
 
 	for _, sentinel := range sentinels {
 		wrapped := fmt.Errorf("context: %w", sentinel)
@@ -46,6 +46,7 @@ func TestErrorMessages(t *testing.T) {
 		{ErrRateLimit, "rate limited"},
 		{ErrTemporary, "temporary failure"},
 		{ErrSendFailed, "send failed"},
+		{ErrNoActiveConnections, "no active connections"},
 	}
 
 	for _, tt := range tests {
