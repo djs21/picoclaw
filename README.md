@@ -585,7 +585,7 @@ PicoClaw ships a small built-in tool set; everything else arrives through MCP se
 | Filesystem | `read_file`, `list_dir`, `edit_file` | Read, list, and patch workspace files |
 | Workspace memory | `memory` | Curate bounded `memory/MEMORY.md` and `USER.md` with validation, backup, audit, and restore (when `tools.memory.enabled`) |
 | Context recall | `vcc_recall` | Retrieve dropped transcript entries or resolve notebook observation ids to exact `#N` sources (when `context_manager` is `vcc` or `notebook`) |
-| Shell | `exec` | Run commands with deny-pattern and path guardrails |
+| Shell | `exec` | Run commands with deny-pattern and path guardrails and an optional [bounded foreground timeout](docs/reference/tools_configuration.md#foreground-exec-timeout) |
 | Web | `web_search`, `web_fetch` | Search the web and fetch readable page content |
 | Scheduling | `cron` | Reminders, recurring jobs, command jobs |
 | Skills registry | `skills` | Browse and install skills from configured registries |

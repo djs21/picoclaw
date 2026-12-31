@@ -673,6 +673,35 @@ environment variables.
 
 For MCP tools, `tools.mcp.max_inline_text_chars` controls how much text result is kept inline in model context. The threshold is counted in Unicode characters (Go runes), not bytes. For example, `16384` means up to 16,384 characters inline, which may occupy more than 16 KB for multibyte text such as CJK. Above this threshold, PicoClaw saves the MCP text result as a local artifact in the agent workspace and gives the model a short note plus a structured `[file:...]` artifact path instead of injecting the full payload into context.
 
+## Foreground Exec Timeout
+
+`exec` with `action: "run"` uses `tools.exec.timeout_seconds` (60 seconds by
+default) unless the call supplies `timeout` in positive whole seconds. The
+ execution timer starts after approval and respects any earlier caller deadline.
+ Approval has its own timeout.
+
+Set `tools.exec.max_timeout_seconds` (environment variable
+`PICOCLAW_TOOLS_EXEC_MAX_TIMEOUT_SECONDS`) to allow a different upper limit for
+explicit overrides without changing the default. When omitted or set to `0`,
+the ceiling inherits a positive, representable `timeout_seconds`; otherwise
+explicit overrides are unavailable. For example, this permits `timeout: 300`
+while keeping the default at 60 seconds:
+
+```json
+{
+  "tools": {
+    "exec": {
+      "timeout_seconds": 60,
+      "max_timeout_seconds": 300
+    }
+  }
+}
+```
+
+Invalid or over-limit requests are rejected, not clamped. For a longer job,
+choose `background: true` and omit `timeout`; `exec` does not switch modes
+automatically.
+
 ## Result Budgets, Exec UX, and Usage Ledger
 
 - **Tool-result budget & artifact spill**: Foreground `exec` output is bounded dynamically from the active model's context window (~15% per result clamped to `4–64 KiB`, ~30% per turn target clamped to `16–128 KiB`). Oversized outputs are saved to `<workspace>/.artifacts/` (`0700`/`0600`) and replaced inline with a UTF-8-safe head+tail preview referencing the relative artifact path. Override with `tools.exec.max_output_chars` (`0` = dynamic) or `tools.read_file.max_lines` (`0` = unlimited default in line mode).

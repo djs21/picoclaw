@@ -59,6 +59,10 @@ Parent: `pkg/AGENTS.md`.
   persists per-session `cwd` on Unix via a stripped `pwd -P` marker (workspace-checked),
   and appends a conditional dedicated-file-tools hint (`read_file`, `edit_file`,
   `grep_search`) to `ExecTool.Description()` when enabled.
+- Foreground `exec` starts its per-call `timeout` after approval and preserves
+  earlier caller deadlines. Positive whole seconds are bounded by
+  `tools.exec.max_timeout_seconds`; omission keeps the configured default.
+  Explicit background runs must omit `timeout`.
 - Shell AST risk classifier & approval (`pkg/tools/shell_ast.go`, `pkg/tools/shell_heredoc.go`,
   `pkg/tools/exec_approval.go`):
   uses pure-Go `mvdan.cc/sh/v3 v3.15.0` to classify commands (`RiskSafe`/`RiskUnknown`/

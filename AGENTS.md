@@ -120,6 +120,8 @@ describe.
     `background=true` `bwrap`/probe parity (non-PTY; `pty=true` rejected under `bwrap`),
     and `loopActionStop` `finalContent` propagation with mid-batch `tool_call_id`
     placeholders, typed `denialKind`, and UTF-8-safe `deniedToolStopMessage`.
+  - bounded foreground `exec` timeouts: `tools.exec.max_timeout_seconds` caps
+    explicit per-call overrides without changing the configured default.
 - Upstream website and docs links are upstream references only; local `docs/` and
   package AGENTS files are authoritative for fork behavior.
 
