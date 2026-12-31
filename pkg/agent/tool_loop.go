@@ -25,8 +25,15 @@ const (
 	safetyBlockMarker        = "Command blocked by safety guard"
 )
 
-var denialMarkers = []string{
-	safetyBlockMarker,
+type denialKind uint8
+
+const (
+	denialKindNone denialKind = iota
+	denialKindSafetyGuard
+	denialKindApproval
+)
+
+var approvalDenialMarkers = []string{
 	"exec approval denied",
 	"exec approval timed out",
 	"requires approval",
@@ -37,16 +44,19 @@ type loopWindowEntry struct {
 	denied bool
 }
 
-func isDenialResult(isError bool, result string) bool {
+func classifyDenialResult(isError bool, result string) denialKind {
 	if !isError {
-		return false
+		return denialKindNone
 	}
-	for _, marker := range denialMarkers {
+	if strings.Contains(result, safetyBlockMarker) {
+		return denialKindSafetyGuard
+	}
+	for _, marker := range approvalDenialMarkers {
 		if strings.Contains(result, marker) {
-			return true
+			return denialKindApproval
 		}
 	}
-	return false
+	return denialKindNone
 }
 
 // toolLoopDetector tracks per-turn repeated tool calls and safety/policy/approval
@@ -84,7 +94,8 @@ func (d *toolLoopDetector) Record(toolName string, args map[string]any, isError 
 		return loopActionNone, ""
 	}
 
-	denied := isDenialResult(isError, result)
+	kind := classifyDenialResult(isError, result)
+	denied := kind != denialKindNone
 	sig := toolCallSignature(toolName, args)
 	d.window = append(d.window, loopWindowEntry{sig: sig, denied: denied})
 	if len(d.window) > toolLoopWindowSize {
@@ -102,6 +113,7 @@ func (d *toolLoopDetector) Record(toolName string, args map[string]any, isError 
 			return loopActionStop, deniedToolStopMessage(
 				fmt.Sprintf("%q was blocked/denied by the safety guard or policy %d consecutive times", toolName, d.safetyBlockStreak),
 				result,
+				kind,
 			)
 		}
 	} else if !isError {
@@ -124,6 +136,7 @@ func (d *toolLoopDetector) Record(toolName string, args map[string]any, isError 
 		return loopActionStop, deniedToolStopMessage(
 			fmt.Sprintf("%d tool calls (latest: %q) were denied/blocked within the last %d calls", denialCount, toolName, toolLoopWindowSize),
 			result,
+			kind,
 		)
 	}
 	if repeatCount >= exactRepeatStopThreshold {
@@ -145,15 +158,15 @@ func (d *toolLoopDetector) Record(toolName string, args map[string]any, isError 
 	return loopActionNone, ""
 }
 
-func deniedToolStopMessage(summary, lastReason string) string {
+func deniedToolStopMessage(summary, lastReason string, kind denialKind) string {
 	reason := strings.TrimSpace(strings.ReplaceAll(lastReason, "\n", " "))
 	const maxReasonLen = 240
-	if len(reason) > maxReasonLen {
-		reason = reason[:maxReasonLen] + "..."
+	if runes := []rune(reason); len(runes) > maxReasonLen {
+		reason = string(runes[:maxReasonLen]) + "..."
 	}
 
-	unblock := "To unblock: review restrict_to_workspace, allow_read_paths, allow_write_paths, or tools.exec.custom_allow_patterns / unknown_command_policy (\"ask\" for interactive approval)."
-	if strings.Contains(reason, "approval") {
+	unblock := "To unblock: review restrict_to_workspace, allow_read_paths, allow_write_paths, deny patterns, or tools.exec.custom_allow_patterns / unknown_command_policy (\"ask\" for interactive approval)."
+	if kind == denialKindApproval {
 		unblock = "To unblock: approve the prompt interactively, switch tools.exec.unknown_command_policy to \"ask\"/\"allow\", or add a matching rule to tools.exec.custom_allow_patterns."
 	}
 

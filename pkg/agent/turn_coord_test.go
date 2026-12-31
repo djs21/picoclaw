@@ -1258,3 +1258,24 @@ func TestRunTurn_LoopActionStopResponseHandledRepeatStop(t *testing.T) {
 		t.Fatalf("finalContent = %q, expected non-empty tool loop stop message", result.finalContent)
 	}
 }
+
+func TestResolveToolControlBreakFinalContent(t *testing.T) {
+	if got := resolveToolControlBreakFinalContent(&turnExecution{
+		allResponsesHandled: true,
+		finalContent:        "ignored",
+	}, "default"); got != "" {
+		t.Fatalf("allResponsesHandled=true: got %q, want empty", got)
+	}
+	if got := resolveToolControlBreakFinalContent(&turnExecution{
+		allResponsesHandled: false,
+		finalContent:        "loop stop",
+	}, "default"); got != "loop stop" {
+		t.Fatalf("explicit finalContent: got %q, want %q", got, "loop stop")
+	}
+	if got := resolveToolControlBreakFinalContent(&turnExecution{
+		allResponsesHandled: false,
+		finalContent:        "",
+	}, "default"); got != "default" {
+		t.Fatalf("empty finalContent fallback: got %q, want %q", got, "default")
+	}
+}

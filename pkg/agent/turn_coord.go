@@ -253,13 +253,7 @@ func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipel
 				// ExecuteTools returned ControlBreak:
 				// - allResponsesHandled=true: finalize without DefaultResponse (exec.finalContent empty)
 				// - allResponsesHandled=false: propagate exec.finalContent (falling back to DefaultResponse)
-				if exec.allResponsesHandled {
-					finalContent = ""
-				} else if exec.finalContent != "" {
-					finalContent = exec.finalContent
-				} else {
-					finalContent = ts.opts.DefaultResponse
-				}
+				finalContent = resolveToolControlBreakFinalContent(exec, ts.opts.DefaultResponse)
 				result, finalizeErr := pipeline.Finalize(ctx, turnCtx, ts, exec, turnStatus, finalContent)
 				if finalizeErr != nil {
 					turnStatus = TurnEndStatusError
@@ -301,6 +295,16 @@ func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipel
 		turnStatus = TurnEndStatusError
 	}
 	return result, err
+}
+
+func resolveToolControlBreakFinalContent(exec *turnExecution, defaultResponse string) string {
+	if exec == nil || exec.allResponsesHandled {
+		return ""
+	}
+	if exec.finalContent != "" {
+		return exec.finalContent
+	}
+	return defaultResponse
 }
 
 func (al *AgentLoop) abortTurn(ts *turnState) (turnResult, error) {
