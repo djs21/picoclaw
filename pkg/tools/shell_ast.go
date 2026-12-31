@@ -358,6 +358,28 @@ func classifyCallExpr(call *syntax.CallExpr, res *ASTClassification) {
 		res.raiseExe(RiskUnknown, exe, "unknown git subcommand")
 		return
 	}
+	if exe == "python" || exe == "python3" {
+		for _, a := range args {
+			if a == "-c" || strings.HasPrefix(a, "-c") && len(a) > 2 {
+				res.raiseExe(RiskUnknown, exe, fmt.Sprintf("inline script evaluation requires approval: %s -c", exe))
+				return
+			}
+			if a == "--" {
+				break
+			}
+		}
+	}
+	if exe == "node" {
+		for _, a := range args {
+			if a == "-e" || a == "--eval" || a == "-p" || a == "--print" {
+				res.raiseExe(RiskUnknown, exe, fmt.Sprintf("inline script evaluation requires approval: %s %s", exe, a))
+				return
+			}
+			if a == "--" {
+				break
+			}
+		}
+	}
 	if _, ok := safeASTExecutables[exe]; ok {
 		return
 	}
@@ -487,4 +509,78 @@ func decodeANSICString(s string) string {
 		}
 	}
 	return sb.String()
+}
+
+type astPathCandidate struct {
+	rawPath    string
+	isRedirect bool
+}
+
+// extractASTPathCandidates parses command with mvdan.cc/sh/v3/syntax (Bash)
+// and returns normalized path-like word literals from CallExpr args and
+// non-heredoc Redirect targets. Returns ok=false if parsing fails.
+func extractASTPathCandidates(command string) ([]astPathCandidate, bool) {
+	trimmed := strings.TrimSpace(command)
+	if trimmed == "" {
+		return nil, true
+	}
+
+	parser := syntax.NewParser(syntax.Variant(syntax.LangBash))
+	prog, err := parser.Parse(strings.NewReader(trimmed), "exec")
+	if err != nil {
+		return nil, false
+	}
+
+	var candidates []astPathCandidate
+	syntax.Walk(prog, func(node syntax.Node) bool {
+		switch n := node.(type) {
+		case *syntax.CallExpr:
+			for _, arg := range n.Args {
+				word := normalizeASTWord(arg)
+				if cand, ok := normalizeWordPathCandidate(word); ok {
+					candidates = append(candidates, astPathCandidate{rawPath: cand})
+				}
+			}
+		case *syntax.Redirect:
+			if n.Op == syntax.Hdoc || n.Op == syntax.DashHdoc || n.Word == nil {
+				return true
+			}
+			word := normalizeASTWord(n.Word)
+			if cand, ok := normalizeWordPathCandidate(word); ok {
+				candidates = append(candidates, astPathCandidate{rawPath: cand, isRedirect: true})
+			}
+		}
+		return true
+	})
+	return candidates, true
+}
+
+func normalizeWordPathCandidate(word string) (string, bool) {
+	w := strings.TrimSpace(word)
+	if w == "" {
+		return "", false
+	}
+	if eq := strings.IndexByte(w, '='); eq > 0 && strings.HasPrefix(w[:eq], "-") {
+		w = strings.TrimSpace(w[eq+1:])
+	} else if strings.HasPrefix(w, "-") && !strings.HasPrefix(w, "--") {
+		if idx := strings.IndexByte(w, '/'); idx > 0 {
+			w = w[idx:]
+		}
+	}
+	if w == "" {
+		return "", false
+	}
+	if strings.HasPrefix(w, "file://") {
+		rest := strings.TrimPrefix(w, "file://")
+		if rest != "" {
+			return rest, true
+		}
+	}
+	if strings.HasPrefix(w, "/") || strings.HasPrefix(w, "~/") || strings.HasPrefix(w, "./") || strings.HasPrefix(w, "../") {
+		return w, true
+	}
+	if strings.Contains(w, "/") && !strings.Contains(w, "://") {
+		return w, true
+	}
+	return "", false
 }

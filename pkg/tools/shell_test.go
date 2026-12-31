@@ -2084,3 +2084,90 @@ func TestGuardCommand_AllowsSafePathWithTrailingShellPunctuation(t *testing.T) {
 		require.Empty(t, got, "command %q should be allowed, got: %q", cmd, got)
 	}
 }
+
+func TestGuardCommand_ConservativeHeredocAndHardline(t *testing.T) {
+	ws := t.TempDir()
+	tool, err := NewExecTool(ws, true)
+	require.NoError(t, err)
+
+	// Pure data consumers with quoted heredoc should be masked before defaultDenyPatterns.
+	allowed := []string{
+		"cat <<'EOF' > notes.md\nrm -rf /tmp/x\n$(whoami)\neval \"x\"\nEOF",
+		"cat <<'EOF' | grep -i eval\neval test\n$(date)\nEOF",
+		`echo "eval is fine in prose"`,
+		`grep -n "eval" main.go`,
+	}
+	for _, cmd := range allowed {
+		got := tool.guardCommand(cmd, ws)
+		require.Empty(t, got, "command %q should be allowed, got: %q", cmd, got)
+	}
+
+	// Code consumer heredoc must NOT be masked (still inspected by defaultDenyPatterns).
+	codeHeredoc := "python3 <<'EOF'\nimport os\nos.system('rm -rf /tmp/x')\nEOF"
+	got := tool.guardCommand(codeHeredoc, ws)
+	require.Contains(t, got, "blocked")
+
+	// Hardline & self-protection deny patterns must apply even when EnableDenyPatterns is false.
+	cfg := config.DefaultConfig()
+	cfg.Tools.Exec.EnableDenyPatterns = false
+	cfg.Tools.Exec.CustomAllowPatterns = []string{".*"}
+	permissiveTool, err := NewExecToolWithConfig(ws, true, cfg)
+	require.NoError(t, err)
+
+	hardlineBlocked := []string{
+		":(){ :|:& };:",
+		"rm -rf /",
+		"rm -rf ~/.picoclaw",
+		"pkill -9 picoclaw",
+	}
+	for _, cmd := range hardlineBlocked {
+		msg := permissiveTool.guardCommand(cmd, ws)
+		require.NotEmpty(t, msg, "hardline command %q must stay blocked even when EnableDenyPatterns=false", cmd)
+	}
+}
+
+func TestGuardCommand_ASTPathGuard(t *testing.T) {
+	ws := t.TempDir()
+	tool, err := NewExecTool(ws, true)
+	require.NoError(t, err)
+
+	// Quote-spliced and ANSI-C obfuscated paths outside workspace must be blocked.
+	obfuscated := []string{
+		`cat /e""tc/pa\sswd`,
+		`cat $'/etc/passwd'`,
+		`echo x > /evaluate`,
+	}
+	for _, cmd := range obfuscated {
+		got := tool.guardCommand(cmd, ws)
+		require.NotEmpty(t, got, "obfuscated/redirect command %q must be blocked", cmd)
+	}
+
+	// URLs with /run, /sys, /tmp segments and jq filters with /run must be allowed.
+	allowed := []string{
+		`curl https://api.example.com/run/status`,
+		`jq -r '.path // "/tmp/default"' data.json`,
+	}
+	for _, cmd := range allowed {
+		got := tool.guardCommand(cmd, ws)
+		require.Empty(t, got, "command %q should be allowed, got: %q", cmd, got)
+	}
+}
+
+func TestExecTool_ConditionalFileToolsHint(t *testing.T) {
+	ws := t.TempDir()
+
+	// Without cfg, no file-tools hint is appended.
+	baseTool, err := NewExecTool(ws, true)
+	require.NoError(t, err)
+	require.NotContains(t, baseTool.Description(), "Prefer dedicated file tools")
+
+	// With default cfg (read_file, edit_file, list_dir enabled), hint lists read_file, edit_file, grep_search.
+	cfg := config.DefaultConfig()
+	hintTool, err := NewExecToolWithConfig(ws, true, cfg)
+	require.NoError(t, err)
+	desc := hintTool.Description()
+	require.True(t, strings.Contains(desc, "Prefer dedicated file tools"))
+	require.Contains(t, desc, "read_file")
+	require.Contains(t, desc, "edit_file")
+	require.Contains(t, desc, "grep_search")
+}

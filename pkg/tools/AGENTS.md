@@ -55,11 +55,22 @@ Parent: `pkg/AGENTS.md`.
   UTF-8-safe head+tail previews.
 - Foreground `exec` UX (`pkg/tools/shell_env.go`, `pkg/tools/shell.go`) strips ANSI
   CSI/OSC escapes, appends non-error `exitNote` hints for `grep`/`rg`/`diff`/`test`/`[`
-  exit code `1`, sanitizes child env via an allowlist omitting secret-named vars, and
-  persists per-session `cwd` on Unix via a stripped `pwd -P` marker (workspace-checked).
-- Shell AST risk classifier & approval (`pkg/tools/shell_ast.go`, `pkg/tools/exec_approval.go`):
+  exit code `1`, sanitizes child env via an allowlist omitting secret-named vars,
+  persists per-session `cwd` on Unix via a stripped `pwd -P` marker (workspace-checked),
+  and appends a conditional dedicated-file-tools hint (`read_file`, `edit_file`,
+  `grep_search`) to `ExecTool.Description()` when enabled.
+- Shell AST risk classifier & approval (`pkg/tools/shell_ast.go`, `pkg/tools/shell_heredoc.go`,
+  `pkg/tools/exec_approval.go`):
   uses pure-Go `mvdan.cc/sh/v3 v3.15.0` to classify commands (`RiskSafe`/`RiskUnknown`/
-  `RiskHighRisk`/`RiskBlocked`) and normalize ANSI-C quotes, backslash escapes, and `$IFS`.
+  `RiskHighRisk`/`RiskBlocked`), treat inline eval (`python`/`python3 -c`, `node -e`/`--eval`/`-p`)
+  as `RiskUnknown`, and normalize ANSI-C quotes, backslash escapes, and `$IFS`.
+  `guardCommand` runs `hardlineDenyPatterns` + `selfProtectionHardlinePatterns`
+  unconditionally, runs `customDenyPatterns` on raw text, masks quoted heredocs
+  conservatively (`maskSafeQuotedHeredocs`: pure data consumers with safe pipe filters
+  only, keeping code consumers unmasked) before `defaultDenyPatterns`, runs
+  `opaqueFallbackPatterns` only when AST parsing fails or on Windows, and validates
+  workspace path containment via AST `extractASTPathCandidates` on Unix (falling back
+  to regex when parsing fails).
   `tools.exec.unknown_command_policy` defaults to `"block"`; AST risk checks run in both
   `"ask"` and `"block"` modes (`allNonSafeCallsMatchCustomAllow` evaluates wrappers such as
   `cd X &&` / `timeout N` without bypassing `RiskBlocked` or mixed risky calls). `"ask"`
