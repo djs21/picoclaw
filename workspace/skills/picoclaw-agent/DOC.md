@@ -241,7 +241,7 @@ Important activation rules:
 - `send_tts` is registered only when a TTS provider is available.
 - `spawn` requires `subagent` support to be enabled in `tools.subagent`.
 - MCP discovery tools are relevant only when deferred MCP discovery is enabled.
-- `message` can be configured for outbound media as well as plain text.
+- `message` can be configured for outbound media as well as plain text. When targeting a specific Telegram forum topic/thread via `message`, pass `channel: "telegram"` and `chat_id: "<chatID>/<threadID>"` (for example `"-1001234567890/42"`). For `/pico/ws` automation pokes that send `payload.no_reply: true`, origin-session replies are suppressed so external delivery depends on calling `message` explicitly.
 
 For per-tool configuration, read `docs/reference/tools_configuration.md`.
 

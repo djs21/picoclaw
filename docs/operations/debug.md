@@ -99,3 +99,27 @@ PICOCLAW_AGENTS_DEFAULTS_TOOL_FEEDBACK_MAX_ARGS_LENGTH=300
 ```
 
 > **Note:** `tool_feedback` is independent of `--debug` mode. It works in production and does not require the gateway to be started with any special flag.
+
+## Pico Protocol Fire-and-Forget (`no_reply`) and Disconnected Sessions
+
+Short-lived WebSocket automation clients (such as proactive notifiers connecting to `/pico/ws`, sending `message.send` + `ping`, waiting for `pong`, and immediately closing the socket) can opt into fire-and-forget mode by setting `"no_reply": true` inside the inbound `message.send` or `media.send` `payload`:
+
+```json
+{
+  "type": "message.send",
+  "id": "poke_1",
+  "session_id": "automation",
+  "payload": {
+    "content": "Deliver summary to target channel",
+    "no_reply": true
+  }
+}
+```
+
+When `payload.no_reply` is `true`:
+
+- `PicoChannel` records `"no_reply": "true"` in `InboundContext.Raw`.
+- `BaseChannel` skips inbound typing indicators, reactions, and placeholder messages.
+- `AgentLoop` disables streaming, interim `thought` / `tool_calls` frames, and origin-session final or error replies to `pico:<session>` (logging turn failures via `WARN` in server logs), while still executing tools normally—including outbound `message` tool deliveries to other channels.
+
+For clients that disconnect mid-turn without `no_reply: true` (for example, closed browser tabs or legacy clients), `PicoChannel.broadcastToSession` returns an error wrapping both `channels.ErrNoActiveConnections` and `channels.ErrSendFailed`. `channels.Manager` skips retries, emits at most one throttled `WARN` log per `channel:chat_id` every 60 seconds, logs subsequent dropped frames at `DEBUG` level, and records `channel.message.outbound.failed` runtime events at `SeverityDebug`.

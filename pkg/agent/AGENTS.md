@@ -47,6 +47,13 @@ Parent: `pkg/AGENTS.md`.
   `prefetchLeadingReadOnlyTools`) executes leading contiguous read-only tool
   batches concurrently via `errgroup` in `pipeline_execute.go` (when no hooks
   are registered), preserving deterministic event/history ordering.
+- Fire-and-forget `no_reply` turns (`agent.go`, `agent_message.go`,
+  `agent_outbound.go`, `agent_steering.go`, `agent_stop.go`, `pipeline_llm.go`):
+  when `InboundContext.Raw["no_reply"] == "true"`, `processMessage` sets
+  `NoReply: true`, `AllowInterimPicoPublish: false`, and `SuppressToolFeedback: true`,
+  and skips deferred audio placeholders. Streaming, interim Pico `thought`/`tool_calls`
+  frames, and origin-session final/error/stop replies are suppressed (turn errors are
+  logged via `WarnCF` instead) while external `message` tool deliveries continue normally.
 
 ## Work Guidance
 
