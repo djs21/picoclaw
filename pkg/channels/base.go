@@ -333,7 +333,7 @@ func (c *BaseChannel) HandleMessageWithContext(
 	// If streaming actually activates, preSend will skip the placeholder edit (streamActive map)
 	// and the typing stop will still be called. This avoids the problem of compile-time interface
 	// checks incorrectly skipping indicators when streaming may not work at runtime.
-	if c.owner != nil && c.placeholderRecorder != nil {
+	if !isNoReplyInbound(inboundCtx) && c.owner != nil && c.placeholderRecorder != nil {
 		// Typing
 		if tc, ok := c.owner.(TypingCapable); ok {
 			if stop, err := tc.StartTyping(ctx, deliveryChatID); err == nil {
@@ -406,6 +406,12 @@ func (c *BaseChannel) GetPlaceholderRecorder() PlaceholderRecorder {
 // This allows HandleMessage to auto-trigger TypingCapable / ReactionCapable / PlaceholderCapable.
 func (c *BaseChannel) SetOwner(ch Channel) {
 	c.owner = ch
+}
+
+// isNoReplyInbound reports whether an inbound message explicitly opted out of
+// origin-session feedback and replies (e.g. Pico fire-and-forget pokes).
+func isNoReplyInbound(ctx bus.InboundContext) bool {
+	return ctx.Raw["no_reply"] == "true"
 }
 
 // BuildMediaScope constructs a scope key for media lifecycle tracking.

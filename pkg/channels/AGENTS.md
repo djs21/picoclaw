@@ -20,6 +20,18 @@ Parent: `pkg/AGENTS.md`.
   **Approve / Deny** callback buttons (`exec_ok:<id>` / `exec_no:<id>`).
 - Telegram navigation inline keyboards (`pkg/channels/telegram/nav.go`) use the disjoint
   `nav:` prefix (`nav:menu`, `nav:skills:<page>`, `nav:models:<page>`, page size `8`).
+- Disconnected session logging (`pkg/channels/errors.go`, `pkg/channels/manager.go`,
+  `pkg/channels/events.go`, `pkg/channels/pico/pico.go`): `PicoChannel.broadcastToSession`
+  wraps both `ErrNoActiveConnections` and `ErrSendFailed` when zero active WebSocket
+  connections exist for a session; `Manager.sendWithRetry` and `sendMediaWithRetry` skip
+  retries, emit at most one throttled `WarnCF` per `channel:chat_id` cooldown window (`60s`),
+  log subsequent dropped frames at `DebugCF`, and publish `KindChannelMessageOutboundFailed`
+  at `SeverityDebug` (`retries: 0`).
+- Pico fire-and-forget `no_reply` (`pkg/channels/pico/protocol.go`,
+  `pkg/channels/pico/pico.go`, `pkg/channels/base.go`): optional `payload.no_reply: true`
+  on inbound `message.send`/`media.send` propagates `InboundContext.Raw["no_reply"] == "true"`,
+  and `BaseChannel.HandleMessageWithContext` skips inbound typing, reaction, and placeholder
+  hooks when `isNoReplyInbound` is true.
 
 ## Work Guidance
 

@@ -64,8 +64,81 @@ func TestHandleMessageSend_ForwardsMessageMetadata(t *testing.T) {
 		if got := inbound.Context.Raw["session_id"]; got != "sess-1" {
 			t.Fatalf("session_id raw = %q, want sess-1", got)
 		}
+		if got := inbound.Context.Raw["no_reply"]; got != "" {
+			t.Fatalf("no_reply raw = %q, want empty when omitted", got)
+		}
 	case <-time.After(time.Second):
 		t.Fatal("expected inbound pico message")
+	}
+}
+
+func TestHandleMessageSend_NoReplyFlagPropagation(t *testing.T) {
+	const tinyPNGDataURL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+
+	tests := []struct {
+		name    string
+		msgType string
+		payload map[string]any
+		wantRaw string
+	}{
+		{
+			name:    "message.send with no_reply true",
+			msgType: TypeMessageSend,
+			payload: map[string]any{
+				PayloadKeyContent: "poke",
+				PayloadKeyNoReply: true,
+			},
+			wantRaw: "true",
+		},
+		{
+			name:    "media.send with no_reply true",
+			msgType: TypeMediaSend,
+			payload: map[string]any{
+				PayloadKeyContent: "poke media",
+				"media":           []any{tinyPNGDataURL},
+				PayloadKeyNoReply: true,
+			},
+			wantRaw: "true",
+		},
+		{
+			name:    "message.send with no_reply false",
+			msgType: TypeMessageSend,
+			payload: map[string]any{
+				PayloadKeyContent: "interactive",
+				PayloadKeyNoReply: false,
+			},
+			wantRaw: "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			msgBus := bus.NewMessageBus()
+			bc := &config.Channel{Type: config.ChannelPico, Enabled: true}
+			cfg := &config.PicoSettings{}
+			cfg.SetToken("test-token")
+			ch, err := NewPicoChannel(bc, cfg, msgBus)
+			if err != nil {
+				t.Fatalf("NewPicoChannel: %v", err)
+			}
+			ch.ctx = context.Background()
+
+			ch.handleMessageSend(&picoConn{id: "conn-1", sessionID: "sess-1"}, PicoMessage{
+				Type:      tt.msgType,
+				ID:        "msg-1",
+				SessionID: "sess-1",
+				Payload:   tt.payload,
+			})
+
+			select {
+			case inbound := <-msgBus.InboundChan():
+				if got := inbound.Context.Raw["no_reply"]; got != tt.wantRaw {
+					t.Fatalf("no_reply raw = %q, want %q", got, tt.wantRaw)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("expected inbound pico message")
+			}
+		})
 	}
 }
 
@@ -730,6 +803,57 @@ func TestBroadcastToSession_TargetsOnlyRequestedSession(t *testing.T) {
 	}
 	if !errors.Is(err, channels.ErrSendFailed) {
 		t.Fatalf("expected ErrSendFailed, got %v", err)
+	}
+}
+
+func TestSend_NoActiveConnectionsWrapsBothSentinels(t *testing.T) {
+	ch := newTestPicoChannel(t)
+	store := media.NewFileMediaStore()
+	ch.SetMediaStore(store)
+	if err := ch.Start(context.Background()); err != nil {
+		t.Fatalf("Start() error = %v", err)
+	}
+	defer ch.Stop(context.Background())
+
+	_, err := ch.Send(context.Background(), bus.OutboundMessage{
+		Context: bus.NewOutboundContext("pico", "pico:absent-session", ""),
+		ChatID:  "pico:absent-session",
+		Content: "hello",
+	})
+	if !errors.Is(err, channels.ErrNoActiveConnections) {
+		t.Fatalf("Send() error = %v, want ErrNoActiveConnections", err)
+	}
+	if !errors.Is(err, channels.ErrSendFailed) {
+		t.Fatalf("Send() error = %v, want ErrSendFailed", err)
+	}
+
+	localPath := filepath.Join(t.TempDir(), "report.txt")
+	if err := os.WriteFile(localPath, []byte("attachment body"), 0o600); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+	ref, err := store.Store(localPath, media.MediaMeta{
+		Filename:    "report.txt",
+		ContentType: "text/plain",
+	}, "test-scope")
+	if err != nil {
+		t.Fatalf("Store() error = %v", err)
+	}
+
+	_, err = ch.SendMedia(context.Background(), bus.OutboundMediaMessage{
+		Context: bus.NewOutboundContext("pico", "pico:absent-session", ""),
+		ChatID:  "pico:absent-session",
+		Parts: []bus.MediaPart{{
+			Ref:         ref,
+			Type:        "file",
+			Filename:    "report.txt",
+			ContentType: "text/plain",
+		}},
+	})
+	if !errors.Is(err, channels.ErrNoActiveConnections) {
+		t.Fatalf("SendMedia() error = %v, want ErrNoActiveConnections", err)
+	}
+	if !errors.Is(err, channels.ErrSendFailed) {
+		t.Fatalf("SendMedia() error = %v, want ErrSendFailed", err)
 	}
 }
 

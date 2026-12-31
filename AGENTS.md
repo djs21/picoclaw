@@ -99,6 +99,12 @@ describe.
   - `v0.9.3` structured logger redaction: `pkg/logger/logger.go` (`logMessage` and
     `appendFields`) redacts message strings, `error` values, and string fields via
     `pkg/redact.Text` alongside `pkg/logger/logger_3rd_party.go`.
+  - Pico `no_reply` & quiet disconnect handling: `payload.no_reply` on `/pico/ws`
+    (`pkg/channels/pico`, `pkg/channels/base.go`, `pkg/agent/`) suppresses origin
+    indicators, streaming, interim frames, and origin replies/errors while preserving
+    external `message` tool calls; `channels.ErrNoActiveConnections` (`pkg/channels/errors.go`,
+    `pkg/channels/manager.go`, `pkg/channels/events.go`) downgrades disconnected Pico
+    session drops to 60s-throttled warnings + debug logs/events.
 - Upstream website and docs links are upstream references only; local `docs/` and
   package AGENTS files are authoritative for fork behavior.
 

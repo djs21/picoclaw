@@ -976,7 +976,12 @@ func (c *PicoChannel) broadcastToSession(chatID string, msg PicoMessage) error {
 	}
 
 	if !sent {
-		return fmt.Errorf("no active connections for session %s: %w", sessionID, channels.ErrSendFailed)
+		return fmt.Errorf(
+			"no active connections for session %s: %w (%w)",
+			sessionID,
+			channels.ErrNoActiveConnections,
+			channels.ErrSendFailed,
+		)
 	}
 	return nil
 }
@@ -1224,6 +1229,9 @@ func (c *PicoChannel) handleMessageSend(pc *picoConn, msg PicoMessage) {
 		"platform":   "pico",
 		"session_id": sessionID,
 		"conn_id":    pc.id,
+	}
+	if noReply, _ := msg.Payload[PayloadKeyNoReply].(bool); noReply {
+		metadata[PayloadKeyNoReply] = "true"
 	}
 
 	logger.DebugCF("pico", "Received message", map[string]any{
