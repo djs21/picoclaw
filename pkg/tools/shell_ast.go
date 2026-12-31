@@ -199,6 +199,13 @@ func ClassifyShellCommandAST(command string) ASTClassification {
 					res.raise(RiskHighRisk, "pipe to shell interpreter detected")
 				}
 			}
+		case *syntax.Stmt:
+			if call, ok := n.Cmd.(*syntax.CallExpr); ok && len(call.Args) > 0 && stmtHasHeredoc(n) {
+				exe := strings.ToLower(filepath.Base(normalizeASTWord(call.Args[0])))
+				if exe == "python" || exe == "python3" || exe == "node" {
+					res.raiseExe(RiskUnknown, exe, fmt.Sprintf("inline script evaluation via heredoc requires approval: %s", exe))
+				}
+			}
 		case *syntax.CallExpr:
 			classifyCallExpr(n, &res)
 		}
@@ -359,25 +366,15 @@ func classifyCallExpr(call *syntax.CallExpr, res *ASTClassification) {
 		return
 	}
 	if exe == "python" || exe == "python3" {
-		for _, a := range args {
-			if a == "-c" || strings.HasPrefix(a, "-c") && len(a) > 2 {
-				res.raiseExe(RiskUnknown, exe, fmt.Sprintf("inline script evaluation requires approval: %s -c", exe))
-				return
-			}
-			if a == "--" {
-				break
-			}
+		if isPythonInlineEval(args) {
+			res.raiseExe(RiskUnknown, exe, fmt.Sprintf("inline script evaluation requires approval: %s -c", exe))
+			return
 		}
 	}
 	if exe == "node" {
-		for _, a := range args {
-			if a == "-e" || a == "--eval" || a == "-p" || a == "--print" {
-				res.raiseExe(RiskUnknown, exe, fmt.Sprintf("inline script evaluation requires approval: %s %s", exe, a))
-				return
-			}
-			if a == "--" {
-				break
-			}
+		if flag, ok := nodeInlineEvalFlag(args); ok {
+			res.raiseExe(RiskUnknown, exe, fmt.Sprintf("inline script evaluation requires approval: %s %s", exe, flag))
+			return
 		}
 	}
 	if _, ok := safeASTExecutables[exe]; ok {
@@ -385,6 +382,106 @@ func classifyCallExpr(call *syntax.CallExpr, res *ASTClassification) {
 	}
 
 	res.raiseExe(RiskUnknown, exe, fmt.Sprintf("unclassified command: %s", exe))
+}
+
+func stmtHasHeredoc(stmt *syntax.Stmt) bool {
+	if stmt == nil {
+		return false
+	}
+	for _, r := range stmt.Redirs {
+		if r != nil && (r.Op == syntax.Hdoc || r.Op == syntax.DashHdoc) {
+			return true
+		}
+	}
+	return false
+}
+
+func isPythonInlineEval(args []string) bool {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" || a == "-" || !strings.HasPrefix(a, "-") {
+			return false
+		}
+		if strings.HasPrefix(a, "--") {
+			if a == "--check-hash-based-pycs" {
+				i++
+			}
+			continue
+		}
+		for j := 1; j < len(a); j++ {
+			switch a[j] {
+			case 'c':
+				return true
+			case 'm':
+				return false
+			case 'W', 'X':
+				if j+1 >= len(a) {
+					i++
+				}
+				j = len(a)
+			}
+		}
+	}
+	return false
+}
+
+func nodeInlineEvalFlag(args []string) (string, bool) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" || a == "-" || !strings.HasPrefix(a, "-") {
+			return "", false
+		}
+		if a == "--eval" || strings.HasPrefix(a, "--eval=") || a == "--print" || strings.HasPrefix(a, "--print=") {
+			return a, true
+		}
+		if a == "--require" || a == "--loader" || a == "--import" || a == "--conditions" {
+			i++
+			continue
+		}
+		if strings.HasPrefix(a, "--") {
+			continue
+		}
+		for j := 1; j < len(a); j++ {
+			switch a[j] {
+			case 'e', 'p':
+				return a, true
+			case 'r', 'C':
+				if j+1 >= len(a) {
+					i++
+				}
+				j = len(a)
+			}
+		}
+	}
+	return "", false
+}
+
+// astHasEvalOrShellSink returns true when a parsed shell AST invokes eval or
+// pipes output into a shell interpreter.
+func astHasEvalOrShellSink(prog *syntax.File) bool {
+	if prog == nil {
+		return false
+	}
+	found := false
+	syntax.Walk(prog, func(node syntax.Node) bool {
+		if found {
+			return false
+		}
+		switch n := node.(type) {
+		case *syntax.CallExpr:
+			if len(n.Args) > 0 && strings.ToLower(filepath.Base(normalizeASTWord(n.Args[0]))) == "eval" {
+				found = true
+				return false
+			}
+		case *syntax.BinaryCmd:
+			if (n.Op == syntax.Pipe || n.Op == syntax.PipeAll) && isShellSink(n.Y) {
+				found = true
+				return false
+			}
+		}
+		return true
+	})
+	return found
 }
 
 func hasRecursiveForceRm(args []string) bool {

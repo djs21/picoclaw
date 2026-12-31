@@ -71,7 +71,7 @@ var (
 		),
 		regexp.MustCompile(`\b(shutdown|reboot|poweroff)\b`),
 		regexp.MustCompile(`:\(\)\s*\{.*\};\s*:`),
-		regexp.MustCompile(`\brm\s+-[rf]{1,2}\s+/($|\s|etc\b|usr\b|var\b|bin\b|sbin\b|lib\b|boot\b|dev\b|proc\b|sys\b|home\s*$)`),
+		regexp.MustCompile(`\brm\s+((-[rRf]+|--recursive|--force)\s+)+/($|\*|\s|etc\b|usr\b|var\b|bin\b|sbin\b|lib\b|boot\b|dev\b|proc\b|sys\b|home\s*$)`),
 		regexp.MustCompile(`\bkill\s+-9\s+1\b`),
 		regexp.MustCompile(`\bkill\s+-1\b`),
 		regexp.MustCompile(`\.picoclaw-trash`),
@@ -79,8 +79,8 @@ var (
 
 	// selfProtectionHardlinePatterns protect the PicoClaw runtime, state dir, and service.
 	selfProtectionHardlinePatterns = []*regexp.Regexp{
-		regexp.MustCompile(`\b(rm|rmdir|mv|chmod|chown|shred|unlink)\b.*(~|\$home|/home/[^/\s]+|/root)/\.picoclaw(/|\s|$)`),
-		regexp.MustCompile(`>\s*(~|\$home|/home/[^/\s]+|/root)/\.picoclaw(/|\s|$)`),
+		regexp.MustCompile(`\b(rm|rmdir|mv|chmod|chown|shred|unlink)\b.*(~|\$\{?home\}?|/home/[^/\s]+|/root)/\.picoclaw(/|\s|$)`),
+		regexp.MustCompile(`>\s*(~|\$\{?home\}?|/home/[^/\s]+|/root)/\.picoclaw(/|\s|$)`),
 		regexp.MustCompile(`\b(pkill|killall)\b.*\bpicoclaw\b`),
 		regexp.MustCompile(`\bsystemctl\s+(stop|disable|mask)\s+picoclaw`),
 	}
@@ -90,15 +90,12 @@ var (
 		regexp.MustCompile(`\$\([^)]+\)`),
 		regexp.MustCompile(`\$\{[^}]+\}`),
 		regexp.MustCompile("`[^`]+`"),
-		regexp.MustCompile(`\|\s*sh\b`),
-		regexp.MustCompile(`\|\s*bash\b`),
 		regexp.MustCompile(`<<\s*EOF`),
 		regexp.MustCompile(`\$\(\s*cat\s+`),
 		regexp.MustCompile(`\$\(\s*curl\s+`),
 		regexp.MustCompile(`\$\(\s*wget\s+`),
 		regexp.MustCompile(`\$\(\s*which\s+`),
-		regexp.MustCompile(`\bcurl\b.*\|\s*(sh|bash)`),
-		regexp.MustCompile(`\bwget\b.*\|\s*(sh|bash)`),
+		regexp.MustCompile(`\beval\b`),
 	}
 
 	defaultDenyPatterns = []*regexp.Regexp{
@@ -108,6 +105,10 @@ var (
 		regexp.MustCompile(`;\s*rm\s+-[rf]`),
 		regexp.MustCompile(`&&\s*rm\s+-[rf]`),
 		regexp.MustCompile(`\|\|\s*rm\s+-[rf]`),
+		regexp.MustCompile(`\|\s*sh\b`),
+		regexp.MustCompile(`\|\s*bash\b`),
+		regexp.MustCompile(`\bcurl\b.*\|\s*(sh|bash)`),
+		regexp.MustCompile(`\bwget\b.*\|\s*(sh|bash)`),
 		regexp.MustCompile(`\bsudo\b`),
 		regexp.MustCompile(`\bchmod\s+[0-7]{3,4}\b`),
 		regexp.MustCompile(`\bchown\b`),
@@ -1437,6 +1438,15 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 	// Default deny patterns run on the conservatively-masked command string.
 	for _, pattern := range t.denyPatterns {
 		if pattern.MatchString(maskedLower) {
+			return "Command blocked by safety guard (dangerous pattern detected)"
+		}
+	}
+
+	// On AST parse success (Unix), enforce eval invocations and shell pipe sinks
+	// structurally so prose (echo "eval ...") stays allowed while real eval and
+	// pipe-to-shell commands stay blocked even for write/send-keys or allow mode.
+	if len(t.denyPatterns) > 0 && parseOK && runtime.GOOS != "windows" {
+		if prog, ok := parseBashAST(maskedCmd); ok && astHasEvalOrShellSink(prog) {
 			return "Command blocked by safety guard (dangerous pattern detected)"
 		}
 	}
