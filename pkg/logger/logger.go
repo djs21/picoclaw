@@ -12,6 +12,8 @@ import (
 
 	"github.com/rs/zerolog"
 	"golang.org/x/term"
+
+	"github.com/sipeed/picoclaw/pkg/redact"
 )
 
 type LogLevel = zerolog.Level
@@ -319,7 +321,7 @@ func logMessage(level LogLevel, component string, message string, fields map[str
 
 	appendFields(event, fields)
 
-	event.CallerSkipFrame(skip).Msg(message)
+	event.CallerSkipFrame(skip).Msg(redact.Text(message))
 }
 
 func appendFields(event *zerolog.Event, fields map[string]any) {
@@ -327,9 +329,13 @@ func appendFields(event *zerolog.Event, fields map[string]any) {
 		// Type switch to avoid double JSON serialization of strings
 		switch val := v.(type) {
 		case error:
-			event.Str(k, val.Error())
+			if val != nil {
+				event.Str(k, redact.Text(val.Error()))
+			} else {
+				event.Interface(k, nil)
+			}
 		case string:
-			event.Str(k, val)
+			event.Str(k, redact.Text(val))
 		case int:
 			event.Int(k, val)
 		case int64:

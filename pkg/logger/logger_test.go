@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
+
+	"github.com/sipeed/picoclaw/pkg/redact"
 )
 
 func TestLogLevelFiltering(t *testing.T) {
@@ -429,5 +431,70 @@ func TestGetPackageNameFromFile(t *testing.T) {
 				t.Errorf("getPackageNameFromFile(%q) = %q, want %q", tt.path, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestAppendFields_RedactsSecretsAndTokens(t *testing.T) {
+	t.Cleanup(func() { redact.SetSecrets(nil) })
+	redact.SetSecrets([]string{"exact-secret-value-123456"})
+
+	var buf bytes.Buffer
+	l := zerolog.New(&buf)
+
+	event := l.Error()
+	appendFields(event, map[string]any{
+		"error": errors.New(`Post "https://api.telegram.org/bot123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw/getMyCommands": timeout`),
+		"url":   "https://api.telegram.org/bot987654321:ZZHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw/sendMessage",
+		"key":   "token=exact-secret-value-123456",
+	})
+	event.Msg("request failed")
+
+	var got map[string]any
+	if err := json.Unmarshal(bytes.TrimSpace(buf.Bytes()), &got); err != nil {
+		t.Fatalf("unmarshal log line: %v", err)
+	}
+
+	if got["error"] != `Post "https://api.telegram.org/bot[FILTERED]/getMyCommands": timeout` {
+		t.Fatalf("error field leaked or mismatched: %#v", got["error"])
+	}
+	if got["url"] != "https://api.telegram.org/bot[FILTERED]/sendMessage" {
+		t.Fatalf("url field leaked or mismatched: %#v", got["url"])
+	}
+	if got["key"] != "token=[FILTERED]" {
+		t.Fatalf("key field leaked or mismatched: %#v", got["key"])
+	}
+}
+
+func TestLogMessage_RedactsMessageAndFields(t *testing.T) {
+	t.Cleanup(func() { redact.SetSecrets(nil) })
+	redact.SetSecrets([]string{"my-registered-secret-999"})
+
+	mu.Lock()
+	origLogger := logger
+	origLevel := currentLevel
+	var buf bytes.Buffer
+	logger = zerolog.New(&buf)
+	currentLevel = INFO
+	mu.Unlock()
+
+	defer func() {
+		mu.Lock()
+		logger = origLogger
+		currentLevel = origLevel
+		mu.Unlock()
+	}()
+
+	WarnCF("telegram", "failed calling https://api.telegram.org/bot123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw/getMe with my-registered-secret-999", map[string]any{
+		"error": "Post https://api.telegram.org/bot123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw/getMe: my-registered-secret-999",
+	})
+
+	line := buf.String()
+	for _, secret := range []string{"123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw", "my-registered-secret-999"} {
+		if bytes.Contains(buf.Bytes(), []byte(secret)) {
+			t.Fatalf("log output leaked secret %q: %s", secret, line)
+		}
+	}
+	if !bytes.Contains(buf.Bytes(), []byte("bot[FILTERED]")) {
+		t.Fatalf("expected bot[FILTERED] in log output, got: %s", line)
 	}
 }

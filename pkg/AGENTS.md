@@ -28,8 +28,8 @@ tool-removal procedure (reference commit `d3ba5737`, i2c/spi/serial prune).
 - `pkg/redact` centralizes secret masking (exact registered credentials via
   `SetSecrets`, including JSON-escaped forms, plus heuristic token/header/URL/assignment
   patterns replaced with `[FILTERED]`). `config.LoadConfig` refreshes registered
-  credentials via `RegisterRedactedSecrets()`, and `pkg/logger/logger_3rd_party.go`
-  delegates `maskSecrets` to `redact.Text`.
+  credentials via `RegisterRedactedSecrets()`, and `pkg/logger` (`logger.go`
+  structured logs/fields and `logger_3rd_party.go` `maskSecrets`) redacts via `redact.Text`.
 - `pkg/usage` provides an append-only JSONL token/cost ledger (`<stateDir>/usage.jsonl`,
   mode `0600`) with reasoning tokens counted as output, resilient malformed-line skipping,
   per-session (`SummarizeSession`) and window (`SummarizeWindow`) aggregation.
