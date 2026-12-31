@@ -319,3 +319,105 @@ func TestHandleInboundContext_PublishesNormalizedContext(t *testing.T) {
 		})
 	}
 }
+
+type indicatorTestChannel struct {
+	*BaseChannel
+	typingCalls      int
+	reactionCalls    int
+	placeholderCalls int
+}
+
+func (c *indicatorTestChannel) Start(context.Context) error { return nil }
+func (c *indicatorTestChannel) Stop(context.Context) error  { return nil }
+func (c *indicatorTestChannel) Send(context.Context, bus.OutboundMessage) ([]string, error) {
+	return nil, nil
+}
+func (c *indicatorTestChannel) StartTyping(context.Context, string) (func(), error) {
+	c.typingCalls++
+	return func() {}, nil
+}
+func (c *indicatorTestChannel) ReactToMessage(context.Context, string, string) (func(), error) {
+	c.reactionCalls++
+	return func() {}, nil
+}
+func (c *indicatorTestChannel) SendPlaceholder(context.Context, string) (string, error) {
+	c.placeholderCalls++
+	return "ph-1", nil
+}
+
+type stubPlaceholderRecorder struct {
+	placeholders int
+	typingStops  int
+	reactions    int
+}
+
+func (r *stubPlaceholderRecorder) RecordPlaceholder(string, string, string) { r.placeholders++ }
+func (r *stubPlaceholderRecorder) RecordTypingStop(string, string, func())  { r.typingStops++ }
+func (r *stubPlaceholderRecorder) RecordReactionUndo(string, string, func()) {
+	r.reactions++
+}
+
+func TestHandleMessageWithContext_NoReplySkipsInboundIndicators(t *testing.T) {
+	tests := []struct {
+		name      string
+		raw       map[string]string
+		wantCalls int
+	}{
+		{
+			name:      "no_reply true skips typing reaction and placeholder",
+			raw:       map[string]string{"no_reply": "true"},
+			wantCalls: 0,
+		},
+		{
+			name:      "default triggers typing reaction and placeholder",
+			raw:       nil,
+			wantCalls: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			msgBus := bus.NewMessageBus()
+			defer msgBus.Close()
+
+			rec := &stubPlaceholderRecorder{}
+			ch := &indicatorTestChannel{
+				BaseChannel: NewBaseChannel("pico", nil, msgBus, nil),
+			}
+			ch.SetOwner(ch)
+			ch.SetPlaceholderRecorder(rec)
+
+			err := ch.HandleMessageWithContext(
+				context.Background(),
+				"pico:sess-1",
+				"hello",
+				nil,
+				bus.InboundContext{
+					Channel:   "pico",
+					ChatID:    "pico:sess-1",
+					ChatType:  "direct",
+					SenderID:  "pico-user",
+					MessageID: "msg-1",
+					Raw:       tt.raw,
+				},
+			)
+			if err != nil {
+				t.Fatalf("HandleMessageWithContext() error = %v", err)
+			}
+
+			msg := <-msgBus.InboundChan()
+			if msg.Content != "hello" {
+				t.Fatalf("Content = %q, want hello", msg.Content)
+			}
+			if ch.typingCalls != tt.wantCalls || rec.typingStops != tt.wantCalls {
+				t.Fatalf("typingCalls=%d recorded=%d want=%d", ch.typingCalls, rec.typingStops, tt.wantCalls)
+			}
+			if ch.reactionCalls != tt.wantCalls || rec.reactions != tt.wantCalls {
+				t.Fatalf("reactionCalls=%d recorded=%d want=%d", ch.reactionCalls, rec.reactions, tt.wantCalls)
+			}
+			if ch.placeholderCalls != tt.wantCalls || rec.placeholders != tt.wantCalls {
+				t.Fatalf("placeholderCalls=%d recorded=%d want=%d", ch.placeholderCalls, rec.placeholders, tt.wantCalls)
+			}
+		})
+	}
+}

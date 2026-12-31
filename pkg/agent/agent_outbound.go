@@ -16,6 +16,27 @@ import (
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
+func isInboundNoReply(ctx bus.InboundContext) bool {
+	return ctx.Raw["no_reply"] == "true"
+}
+
+func logNoReplyOutcome(msg bus.InboundMessage, err error) {
+	if err != nil && !errors.Is(err, context.Canceled) {
+		logger.WarnCF("agent", "No-reply turn failed (origin reply suppressed)", map[string]any{
+			"channel":     msg.Channel,
+			"chat_id":     msg.ChatID,
+			"session_key": msg.SessionKey,
+			"error":       err.Error(),
+		})
+		return
+	}
+	logger.DebugCF("agent", "No-reply turn completed (origin reply suppressed)", map[string]any{
+		"channel":     msg.Channel,
+		"chat_id":     msg.ChatID,
+		"session_key": msg.SessionKey,
+	})
+}
+
 func (al *AgentLoop) maybePublishError(ctx context.Context, channel, chatID, sessionKey string, err error) bool {
 	if errors.Is(err, context.Canceled) {
 		return false

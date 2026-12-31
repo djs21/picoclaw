@@ -22,6 +22,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/config"
 	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
+	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/media"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/routing"
@@ -6515,6 +6516,243 @@ func TestRun_PicoToolFeedbackSuppressesDuplicateInterimAssistantContent(t *testi
 	case outbound := <-msgBus.OutboundChan():
 		t.Fatalf("unexpected extra pico output after tool feedback + final reply: %+v", outbound)
 	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+type picoNoReplyProvider struct {
+	mu    sync.Mutex
+	calls int
+}
+
+func (p *picoNoReplyProvider) Chat(
+	_ context.Context,
+	_ []providers.Message,
+	_ []providers.ToolDefinition,
+	_ string,
+	_ map[string]any,
+) (*providers.LLMResponse, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.calls++
+	if p.calls == 1 {
+		return &providers.LLMResponse{
+			Content:          "calling message tool",
+			ReasoningContent: "thinking about reminder",
+			ToolCalls: []providers.ToolCall{{
+				ID:   "call-msg-1",
+				Type: "function",
+				Name: "message",
+				Arguments: map[string]any{
+					"channel": "telegram",
+					"chat_id": "-1003922397577/133",
+					"content": "Reminder: meeting",
+				},
+			}},
+		}, nil
+	}
+	return &providers.LLMResponse{
+		Content:          "final model text",
+		ReasoningContent: "done reasoning",
+	}, nil
+}
+
+func (p *picoNoReplyProvider) GetDefaultModel() string {
+	return "test-model"
+}
+
+func TestRun_PicoNoReplySuppressesOriginRepliesAndPreservesMessageTool(t *testing.T) {
+	tmpDir := t.TempDir()
+	cfg := &config.Config{
+		Agents: config.AgentsConfig{
+			Defaults: config.AgentDefaults{
+				Workspace:         tmpDir,
+				ModelName:         "test-model",
+				MaxTokens:         4096,
+				MaxToolIterations: 10,
+				ToolFeedback: config.ToolFeedbackConfig{
+					Enabled: true,
+				},
+			},
+		},
+		Tools: config.ToolsConfig{
+			Message: config.MessageToolsConfig{
+				ToolConfig: config.ToolConfig{Enabled: true},
+			},
+		},
+	}
+
+	msgBus := bus.NewMessageBus()
+	provider := &picoNoReplyProvider{}
+	al := NewAgentLoop(cfg, msgBus, provider)
+
+	runCtx, runCancel := context.WithCancel(context.Background())
+	defer runCancel()
+
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- al.Run(runCtx)
+	}()
+
+	if err := msgBus.PublishInbound(context.Background(), bus.InboundMessage{
+		Channel:  "pico",
+		SenderID: "pico-user",
+		ChatID:   "pico:caltree",
+		Context: bus.InboundContext{
+			Channel:  "pico",
+			ChatID:   "pico:caltree",
+			ChatType: "direct",
+			SenderID: "pico-user",
+			Raw:      map[string]string{"no_reply": "true"},
+		},
+		Content: "Target: telegram:-1003922397577/133",
+	}); err != nil {
+		t.Fatalf("PublishInbound() error = %v", err)
+	}
+
+	var outputs []bus.OutboundMessage
+	deadline := time.After(2 * time.Second)
+collect:
+	for {
+		select {
+		case outbound := <-msgBus.OutboundChan():
+			outputs = append(outputs, outbound)
+			if outbound.Channel == "telegram" {
+				// Give any stray origin messages a short window to appear.
+				select {
+				case extra := <-msgBus.OutboundChan():
+					outputs = append(outputs, extra)
+				case <-time.After(250 * time.Millisecond):
+				}
+				break collect
+			}
+		case <-deadline:
+			t.Fatalf("timed out waiting for telegram outbound, got %+v", outputs)
+		}
+	}
+
+	runCancel()
+	select {
+	case err := <-runDone:
+		if err != nil {
+			t.Fatalf("Run() error = %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for Run() to exit")
+	}
+
+	if len(outputs) != 1 {
+		t.Fatalf("outbound count = %d, want 1 (only external telegram delivery); got %+v", len(outputs), outputs)
+	}
+	if outputs[0].Channel != "telegram" || outputs[0].ChatID != "-1003922397577/133" ||
+		outputs[0].Content != "Reminder: meeting" {
+		t.Fatalf("unexpected telegram outbound: %+v", outputs[0])
+	}
+}
+
+type failingNoReplyProvider struct {
+	called chan struct{}
+}
+
+func (p *failingNoReplyProvider) Chat(
+	_ context.Context,
+	_ []providers.Message,
+	_ []providers.ToolDefinition,
+	_ string,
+	_ map[string]any,
+) (*providers.LLMResponse, error) {
+	select {
+	case p.called <- struct{}{}:
+	default:
+	}
+	return nil, errors.New("upstream llm error")
+}
+
+func (p *failingNoReplyProvider) GetDefaultModel() string {
+	return "test-model"
+}
+
+func TestRun_PicoNoReplySuppressesOriginErrorReply(t *testing.T) {
+	logPath := filepath.Join(t.TempDir(), "agent-noreply-err.log")
+	if err := logger.EnableFileLogging(logPath); err != nil {
+		t.Fatalf("EnableFileLogging: %v", err)
+	}
+	defer logger.DisableFileLogging()
+
+	cfg := &config.Config{
+		Agents: config.AgentsConfig{
+			Defaults: config.AgentDefaults{
+				Workspace:         t.TempDir(),
+				ModelName:         "test-model",
+				MaxTokens:         4096,
+				MaxToolIterations: 5,
+			},
+		},
+	}
+
+	msgBus := bus.NewMessageBus()
+	provider := &failingNoReplyProvider{called: make(chan struct{}, 1)}
+	al := NewAgentLoop(cfg, msgBus, provider)
+
+	runCtx, runCancel := context.WithCancel(context.Background())
+	defer runCancel()
+
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- al.Run(runCtx)
+	}()
+
+	if err := msgBus.PublishInbound(context.Background(), bus.InboundMessage{
+		Channel:  "pico",
+		SenderID: "pico-user",
+		ChatID:   "pico:caltree",
+		Context: bus.InboundContext{
+			Channel:  "pico",
+			ChatID:   "pico:caltree",
+			ChatType: "direct",
+			SenderID: "pico-user",
+			Raw:      map[string]string{"no_reply": "true"},
+		},
+		Content: "poke",
+	}); err != nil {
+		t.Fatalf("PublishInbound() error = %v", err)
+	}
+
+	select {
+	case <-provider.called:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for provider call")
+	}
+
+	// Wait until the suppressed failure is logged locally.
+	deadline := time.Now().Add(2 * time.Second)
+	var logged bool
+	for time.Now().Before(deadline) {
+		raw, err := os.ReadFile(logPath)
+		if err == nil && strings.Contains(string(raw), "No-reply turn failed (origin reply suppressed)") {
+			logged = true
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !logged {
+		raw, _ := os.ReadFile(logPath)
+		t.Fatalf("expected local warn log for suppressed error, got:\n%s", string(raw))
+	}
+
+	select {
+	case outbound := <-msgBus.OutboundChan():
+		t.Fatalf("unexpected origin error outbound when no_reply=true: %+v", outbound)
+	case <-time.After(150 * time.Millisecond):
+	}
+
+	runCancel()
+	select {
+	case err := <-runDone:
+		if err != nil {
+			t.Fatalf("Run() error = %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for Run() to exit")
 	}
 }
 

@@ -1230,6 +1230,9 @@ func (c *PicoChannel) handleMessageSend(pc *picoConn, msg PicoMessage) {
 		"session_id": sessionID,
 		"conn_id":    pc.id,
 	}
+	if noReply, _ := msg.Payload[PayloadKeyNoReply].(bool); noReply {
+		metadata[PayloadKeyNoReply] = "true"
+	}
 
 	logger.DebugCF("pico", "Received message", map[string]any{
 		"session_id": sessionID,

@@ -109,6 +109,7 @@ type processOptions struct {
 	SendResponse            bool                   // Whether to send response via bus
 	AllowInterimPicoPublish bool                   // Whether pico tool-call interim text can be published when SendResponse is false
 	SuppressToolFeedback    bool                   // Whether to suppress inline tool feedback messages
+	NoReply                 bool                   // Whether origin-session outbound replies/interim frames are suppressed
 	NoHistory               bool                   // If true, don't load session history (for heartbeat)
 	SkipInitialSteeringPoll bool                   // If true, skip the steering poll at loop start (used by Continue)
 	InboundContext          *bus.InboundContext    // Normalized inbound facts for events/hooks
@@ -280,6 +281,10 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 						ChatID:     m.ChatID,
 					}
 					continued, continueErr := al.drainQueuedSteeringContinuations(ctx, target)
+					if isInboundNoReply(m.Context) {
+						logNoReplyOutcome(m, continueErr)
+						return
+					}
 					if continueErr != nil {
 						al.maybePublishError(ctx, m.Channel, m.ChatID, sessionKey, continueErr)
 						return

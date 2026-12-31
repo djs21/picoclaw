@@ -64,8 +64,81 @@ func TestHandleMessageSend_ForwardsMessageMetadata(t *testing.T) {
 		if got := inbound.Context.Raw["session_id"]; got != "sess-1" {
 			t.Fatalf("session_id raw = %q, want sess-1", got)
 		}
+		if got := inbound.Context.Raw["no_reply"]; got != "" {
+			t.Fatalf("no_reply raw = %q, want empty when omitted", got)
+		}
 	case <-time.After(time.Second):
 		t.Fatal("expected inbound pico message")
+	}
+}
+
+func TestHandleMessageSend_NoReplyFlagPropagation(t *testing.T) {
+	const tinyPNGDataURL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+
+	tests := []struct {
+		name    string
+		msgType string
+		payload map[string]any
+		wantRaw string
+	}{
+		{
+			name:    "message.send with no_reply true",
+			msgType: TypeMessageSend,
+			payload: map[string]any{
+				PayloadKeyContent: "poke",
+				PayloadKeyNoReply: true,
+			},
+			wantRaw: "true",
+		},
+		{
+			name:    "media.send with no_reply true",
+			msgType: TypeMediaSend,
+			payload: map[string]any{
+				PayloadKeyContent: "poke media",
+				"media":           []any{tinyPNGDataURL},
+				PayloadKeyNoReply: true,
+			},
+			wantRaw: "true",
+		},
+		{
+			name:    "message.send with no_reply false",
+			msgType: TypeMessageSend,
+			payload: map[string]any{
+				PayloadKeyContent: "interactive",
+				PayloadKeyNoReply: false,
+			},
+			wantRaw: "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			msgBus := bus.NewMessageBus()
+			bc := &config.Channel{Type: config.ChannelPico, Enabled: true}
+			cfg := &config.PicoSettings{}
+			cfg.SetToken("test-token")
+			ch, err := NewPicoChannel(bc, cfg, msgBus)
+			if err != nil {
+				t.Fatalf("NewPicoChannel: %v", err)
+			}
+			ch.ctx = context.Background()
+
+			ch.handleMessageSend(&picoConn{id: "conn-1", sessionID: "sess-1"}, PicoMessage{
+				Type:      tt.msgType,
+				ID:        "msg-1",
+				SessionID: "sess-1",
+				Payload:   tt.payload,
+			})
+
+			select {
+			case inbound := <-msgBus.InboundChan():
+				if got := inbound.Context.Raw["no_reply"]; got != tt.wantRaw {
+					t.Fatalf("no_reply raw = %q, want %q", got, tt.wantRaw)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("expected inbound pico message")
+			}
+		})
 	}
 }
 

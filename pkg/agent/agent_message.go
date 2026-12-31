@@ -107,7 +107,7 @@ func (al *AgentLoop) prepareInboundMessageForAgent(
 
 	// For audio messages the placeholder was deferred by the channel.
 	// Now that transcription (and optional feedback) is done, send it.
-	if hadAudio && al.channelManager != nil {
+	if hadAudio && al.channelManager != nil && !isInboundNoReply(msg.Context) {
 		al.channelManager.SendPlaceholder(ctx, msg.Channel, msg.ChatID)
 	}
 
@@ -176,6 +176,7 @@ func (al *AgentLoop) processMessage(ctx context.Context, msg bus.InboundMessage)
 			"route_main_session": allocation.MainSessionKey,
 		})
 
+	noReply := isInboundNoReply(msg.Context)
 	opts := processOptions{
 		Dispatch: DispatchRequest{
 			SessionKey:     sessionKey,
@@ -191,7 +192,9 @@ func (al *AgentLoop) processMessage(ctx context.Context, msg bus.InboundMessage)
 		DefaultResponse:         defaultResponse,
 		EnableSummary:           true,
 		SendResponse:            false,
-		AllowInterimPicoPublish: true,
+		AllowInterimPicoPublish: !noReply,
+		SuppressToolFeedback:    noReply,
+		NoReply:                 noReply,
 	}
 	var err error
 	opts, err = resolveTurnProfileOptions(al.GetConfig(), opts)

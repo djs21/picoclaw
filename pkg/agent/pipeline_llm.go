@@ -619,24 +619,28 @@ func (p *Pipeline) CallLLM(
 		exec.response.ReasoningDetails = nil
 	}
 	reasoningContent := responseReasoningContent(exec.response)
-	shouldPublishPicoToolCallInterim := ts.channel == "pico" && len(exec.response.ToolCalls) > 0
+	shouldPublishPicoToolCallInterim := ts.channel == "pico" &&
+		ts.opts.AllowInterimPicoPublish &&
+		len(exec.response.ToolCalls) > 0
 	if shouldPublishPicoToolCallInterim {
 		// Pico tool-call turns publish their reasoning/content/tool summary as a
 		// structured sequence after the tool-call payload is normalized below.
 	} else if ts.channel == "pico" {
-		if exec.streamingPublisher != nil && exec.streamingPublisher.ReasoningPublished() {
-			if err := exec.streamingPublisher.FinalizeReasoning(turnCtx, reasoningContent); err != nil {
-				logger.WarnCF("agent", "Failed to finalize streamed pico reasoning", map[string]any{
-					"channel": ts.channel,
-					"chat_id": ts.chatID,
-					"error":   err.Error(),
-				})
+		if ts.opts.AllowInterimPicoPublish {
+			if exec.streamingPublisher != nil && exec.streamingPublisher.ReasoningPublished() {
+				if err := exec.streamingPublisher.FinalizeReasoning(turnCtx, reasoningContent); err != nil {
+					logger.WarnCF("agent", "Failed to finalize streamed pico reasoning", map[string]any{
+						"channel": ts.channel,
+						"chat_id": ts.chatID,
+						"error":   err.Error(),
+					})
+				}
+			} else {
+				// Publish pico thoughts before the turn context is canceled at return time.
+				// The async variant can race with turn teardown and intermittently drop the
+				// thought message in CI even though the LLM produced reasoning content.
+				al.publishPicoReasoning(turnCtx, reasoningContent, ts.chatID, ts.sessionKey, exec.llmModelName)
 			}
-		} else {
-			// Publish pico thoughts before the turn context is canceled at return time.
-			// The async variant can race with turn teardown and intermittently drop the
-			// thought message in CI even though the LLM produced reasoning content.
-			al.publishPicoReasoning(turnCtx, reasoningContent, ts.chatID, ts.sessionKey, exec.llmModelName)
 		}
 	} else {
 		go al.handleReasoning(
