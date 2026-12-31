@@ -106,6 +106,67 @@ func TestShellTool_Timeout(t *testing.T) {
 	}
 }
 
+func TestShellTool_PerCallTimeout(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.Tools.Exec.UnknownCommandPolicy = "ask"
+	cfg.Tools.Exec.MaxTimeoutSeconds = 300
+	tool, err := NewExecToolWithConfig(t.TempDir(), false, cfg)
+	require.NoError(t, err)
+	tool.SetTimeout(100 * time.Millisecond)
+
+	approved := 0
+	ctx := WithExecApprovalRequester(context.Background(), func(context.Context, ExecApprovalRequest) (bool, error) {
+		approved++
+		return true, nil
+	})
+	for _, tc := range []struct {
+		name       string
+		timeout    any
+		background bool
+		want       string
+	}{
+		{"zero", 0, false, "positive integer"},
+		{"negative", -1, false, "positive integer"},
+		{"fraction", 1.5, false, "positive integer"},
+		{"string", "1", false, "positive integer"},
+		{"null", nil, false, "positive integer"},
+		{"overflow", float64(1 << 63), false, "at most 300"},
+		{"over ceiling", int64(301), false, "at most 300"},
+		{"background", 1, true, "foreground"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := tool.Execute(ctx, map[string]any{
+				"action": "run", "command": "sleep 1", "timeout": tc.timeout, "background": tc.background,
+			})
+			require.True(t, res.IsError, res.ForLLM)
+			require.Contains(t, res.ForLLM, tc.want)
+		})
+	}
+	require.Zero(t, approved, "invalid requests must not reach approval")
+	if runtime.GOOS == "windows" {
+		return
+	}
+
+	args := map[string]any{"action": "run", "command": "sleep 0.25"}
+	args["timeout"] = float64(300)
+	res := tool.Execute(ctx, args)
+	require.False(t, res.IsError, res.ForLLM)
+	delete(args, "timeout")
+	res = tool.Execute(ctx, args)
+	require.True(t, res.IsError, res.ForLLM)
+	require.Contains(t, res.ForLLM, "timed out after 100ms")
+	args["timeout"] = 1
+	args["command"] = "sleep 3"
+	res = tool.Execute(ctx, args)
+	require.True(t, res.IsError, res.ForLLM)
+	require.Contains(t, res.ForLLM, "timed out after 1s")
+	short, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel()
+	res = tool.Execute(short, args)
+	require.True(t, res.IsError, res.ForLLM)
+	require.Contains(t, res.ForLLM, "caller deadline exceeded")
+}
+
 // TestShellTool_WorkingDir verifies custom working directory
 func TestShellTool_WorkingDir(t *testing.T) {
 	// Create temp directory

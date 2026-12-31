@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,6 +40,7 @@ func getSessionManager() *SessionManager {
 type ExecTool struct {
 	workingDir           string
 	timeout              time.Duration
+	maxTimeoutSeconds    int64
 	denyPatterns         []*regexp.Regexp
 	customDenyPatterns   []*regexp.Regexp
 	allowPatterns        []*regexp.Regexp
@@ -224,6 +226,7 @@ func NewExecToolWithConfig(
 	}
 
 	var timeout time.Duration
+	var maxTimeoutSeconds int64
 	var maxOutputChars int
 	unknownPolicy := ""
 	approvalTimeout := 60 * time.Second
@@ -242,6 +245,7 @@ func NewExecToolWithConfig(
 	}
 	if cfg != nil {
 		unknownPolicy = cfg.Tools.Exec.EffectiveUnknownCommandPolicy()
+		maxTimeoutSeconds = cfg.Tools.Exec.EffectiveMaxTimeoutSeconds()
 		approvalTimeout = time.Duration(cfg.Tools.Exec.EffectiveApprovalTimeoutSeconds()) * time.Second
 		approvalAlwaysScope = cfg.Tools.Exec.EffectiveApprovalAlwaysScope()
 		approvalAlwaysTTL = time.Duration(cfg.Tools.Exec.EffectiveApprovalAlwaysTTLMinutes()) * time.Minute
@@ -279,6 +283,7 @@ func NewExecToolWithConfig(
 	return &ExecTool{
 		workingDir:           workingDir,
 		timeout:              timeout,
+		maxTimeoutSeconds:    maxTimeoutSeconds,
 		denyPatterns:         denyPatterns,
 		customDenyPatterns:   customDenyPatterns,
 		allowPatterns:        nil,
@@ -348,7 +353,8 @@ func (t *ExecTool) Parameters() map[string]any {
 			},
 			"timeout": map[string]any{
 				"type":        "integer",
-				"description": "Timeout in seconds (0 = no timeout)",
+				"description": "Optional foreground timeout in positive whole seconds, bounded by tools.exec.max_timeout_seconds. Omit to use the configured default. Do not use with background=true.",
+				"minimum":     1,
 			},
 		},
 		"required": []string{"action"},
@@ -411,6 +417,31 @@ func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolRes
 	}
 	isPty := getBoolArg("pty")
 	isBackground := getBoolArg("background")
+	timeout := t.timeout
+	if raw, ok := args["timeout"]; ok {
+		if isBackground {
+			return ErrorResult("timeout is only supported for foreground commands")
+		}
+		var seconds float64
+		switch v := raw.(type) {
+		case float64:
+			seconds = v
+		case int:
+			seconds = float64(v)
+		case int64:
+			seconds = float64(v)
+		}
+		if !(seconds >= 1) || seconds != math.Trunc(seconds) || math.IsInf(seconds, 0) {
+			return ErrorResult("timeout must be a positive integer number of seconds")
+		}
+		if t.maxTimeoutSeconds == 0 {
+			return ErrorResult("timeout overrides are disabled: no valid exec timeout ceiling is configured")
+		}
+		if seconds > float64(t.maxTimeoutSeconds) {
+			return ErrorResult(fmt.Sprintf("timeout must be at most %d seconds", t.maxTimeoutSeconds))
+		}
+		timeout = time.Duration(seconds) * time.Second
+	}
 
 	if isPty {
 		if runtime.GOOS == "windows" {
@@ -534,7 +565,7 @@ func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolRes
 		return t.runBackground(ctx, command, cwd, isPty)
 	}
 
-	return t.runSync(ctx, command, cwd, !explicitCwd)
+	return t.runSync(ctx, command, cwd, !explicitCwd, timeout)
 }
 
 func (t *ExecTool) buildBwrapCmd(ctx context.Context, cwd, command string) (*exec.Cmd, error) {
@@ -578,12 +609,12 @@ func (t *ExecTool) setSessionCwd(sessionKey, dir string) {
 	t.sessionCwds[sessionKey] = dir
 }
 
-func (t *ExecTool) runSync(ctx context.Context, command, cwd string, trackCwd bool) *ToolResult {
-	// timeout == 0 means no timeout
+func (t *ExecTool) runSync(ctx context.Context, command, cwd string, trackCwd bool, timeout time.Duration) *ToolResult {
+	// A non-positive configured timeout leaves any caller deadline in effect.
 	var cmdCtx context.Context
 	var cancel context.CancelFunc
-	if t.timeout > 0 {
-		cmdCtx, cancel = context.WithTimeout(ctx, t.timeout)
+	if timeout > 0 {
+		cmdCtx, cancel = context.WithTimeout(ctx, timeout)
 	} else {
 		cmdCtx, cancel = context.WithCancel(ctx)
 	}
@@ -695,7 +726,12 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string, trackCwd bo
 
 	if err != nil {
 		if errors.Is(cmdCtx.Err(), context.DeadlineExceeded) {
-			msg := fmt.Sprintf("Command timed out after %v", t.timeout)
+			msg := fmt.Sprintf("Command timed out after %v", timeout)
+			if deadline, ok := ctx.Deadline(); ok {
+				if effective, _ := cmdCtx.Deadline(); effective.Equal(deadline) {
+					msg = "Command timed out: caller deadline exceeded"
+				}
+			}
 			if output != "" {
 				msg += "\n\nPartial output before timeout:\n" + output
 			}
