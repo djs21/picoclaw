@@ -99,12 +99,9 @@ func (d *toolLoopDetector) Record(toolName string, args map[string]any, isError 
 			d.safetyBlockStreak = 1
 		}
 		if d.safetyBlockStreak >= safetyBlockStopThreshold {
-			return loopActionStop, fmt.Sprintf(
-				"Stopped turn: %q was blocked/denied by the safety guard or policy %d consecutive times. "+
-					"Check the offending path/command against restrict_to_workspace, allow_read_paths, "+
-					"allow_write_paths, or deny patterns before retrying.",
-				toolName,
-				d.safetyBlockStreak,
+			return loopActionStop, deniedToolStopMessage(
+				fmt.Sprintf("%q was blocked/denied by the safety guard or policy %d consecutive times", toolName, d.safetyBlockStreak),
+				result,
 			)
 		}
 	} else if !isError {
@@ -124,11 +121,9 @@ func (d *toolLoopDetector) Record(toolName string, args map[string]any, isError 
 	}
 
 	if denialCount >= windowDenialStopThreshold {
-		return loopActionStop, fmt.Sprintf(
-			"Stopped turn: %d tool calls were denied/blocked within the last %d calls. "+
-				"Stop retrying denied operations and report the blocker to the user.",
-			denialCount,
-			toolLoopWindowSize,
+		return loopActionStop, deniedToolStopMessage(
+			fmt.Sprintf("%d tool calls (latest: %q) were denied/blocked within the last %d calls", denialCount, toolName, toolLoopWindowSize),
+			result,
 		)
 	}
 	if repeatCount >= exactRepeatStopThreshold {
@@ -148,4 +143,22 @@ func (d *toolLoopDetector) Record(toolName string, args map[string]any, isError 
 		)
 	}
 	return loopActionNone, ""
+}
+
+func deniedToolStopMessage(summary, lastReason string) string {
+	reason := strings.TrimSpace(strings.ReplaceAll(lastReason, "\n", " "))
+	const maxReasonLen = 240
+	if len(reason) > maxReasonLen {
+		reason = reason[:maxReasonLen] + "..."
+	}
+
+	unblock := "To unblock: review restrict_to_workspace, allow_read_paths, allow_write_paths, or tools.exec.custom_allow_patterns / unknown_command_policy (\"ask\" for interactive approval)."
+	if strings.Contains(reason, "approval") {
+		unblock = "To unblock: approve the prompt interactively, switch tools.exec.unknown_command_policy to \"ask\"/\"allow\", or add a matching rule to tools.exec.custom_allow_patterns."
+	}
+
+	if reason == "" {
+		return fmt.Sprintf("Stopped turn: %s. %s", summary, unblock)
+	}
+	return fmt.Sprintf("Stopped turn: %s. Last reason: %s. %s", summary, reason, unblock)
 }

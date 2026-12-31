@@ -89,3 +89,32 @@ func TestToolLoopDetector_SlidingWindowDenialsAndExpiry(t *testing.T) {
 	action, _ = d2.Record("exec", args, false, "ok")
 	assert.Equal(t, loopActionNone, action)
 }
+
+func TestToolLoopDetector_DeniedStopIncludesReasonAndUnblockHint(t *testing.T) {
+	d := newToolLoopDetector()
+	reason := "Command blocked by safety guard (path outside working dir: /etc/hosts)"
+	var stopMsg string
+	for i := 1; i <= safetyBlockStopThreshold; i++ {
+		action, msg := d.Record("exec", map[string]any{"command": "cat /etc/hosts", "i": i}, true, reason)
+		if i == safetyBlockStopThreshold {
+			assert.Equal(t, loopActionStop, action)
+			stopMsg = msg
+		}
+	}
+	assert.Contains(t, stopMsg, "exec")
+	assert.Contains(t, stopMsg, "/etc/hosts")
+	assert.Contains(t, stopMsg, "To unblock:")
+	assert.Contains(t, stopMsg, "custom_allow_patterns")
+
+	// Window denial stop must also include tool name, last reason, and unblock hint.
+	dWin := newToolLoopDetector()
+	for i := 1; i < windowDenialStopThreshold; i++ {
+		_, _ = dWin.Record("exec", map[string]any{"command": "sudo ls", "i": i}, true, "exec approval denied by user")
+		_, _ = dWin.Record("read_file", map[string]any{"path": "ok.txt", "i": i}, false, "ok")
+	}
+	action, winMsg := dWin.Record("exec", map[string]any{"command": "sudo id"}, true, "exec approval timed out after 60s")
+	assert.Equal(t, loopActionStop, action)
+	assert.Contains(t, winMsg, "exec")
+	assert.Contains(t, winMsg, "timed out after 60s")
+	assert.Contains(t, winMsg, "To unblock:")
+}

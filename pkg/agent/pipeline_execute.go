@@ -782,6 +782,28 @@ toolLoop:
 		}
 
 		if loopAction == loopActionStop {
+			for j := i + 1; j < len(normalizedToolCalls); j++ {
+				skippedTC := normalizedToolCalls[j]
+				al.emitEvent(
+					runtimeevents.KindAgentToolExecSkipped,
+					ts.eventMeta("runTurn", "turn.tool.skipped"),
+					ToolExecSkippedPayload{
+						Tool:   skippedTC.Name,
+						Reason: "tool loop stop",
+					},
+				)
+				skippedMsg := providers.Message{
+					Role:       "tool",
+					Content:    "Skipped due to tool loop stop.",
+					ToolCallID: skippedTC.ID,
+				}
+				messages = append(messages, skippedMsg)
+				if !ts.opts.NoHistory {
+					ts.agent.Sessions.AddFullMessage(ts.sessionKey, skippedMsg)
+					ts.recordPersistedMessage(skippedMsg)
+				}
+			}
+			exec.allResponsesHandled = false
 			exec.messages = messages
 			exec.finalContent = loopMsg
 			return ToolControlBreak
