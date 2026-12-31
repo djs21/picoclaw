@@ -55,11 +55,33 @@ Parent: `pkg/AGENTS.md`.
   UTF-8-safe head+tail previews.
 - Foreground `exec` UX (`pkg/tools/shell_env.go`, `pkg/tools/shell.go`) strips ANSI
   CSI/OSC escapes, appends non-error `exitNote` hints for `grep`/`rg`/`diff`/`test`/`[`
-  exit code `1`, sanitizes child env via an allowlist omitting secret-named vars, and
-  persists per-session `cwd` on Unix via a stripped `pwd -P` marker (workspace-checked).
-- Shell AST risk classifier & approval (`pkg/tools/shell_ast.go`, `pkg/tools/exec_approval.go`):
+  exit code `1`, sanitizes child env via an allowlist omitting secret-named vars,
+  persists per-session `cwd` on Unix via a stripped `pwd -P` marker (workspace-checked),
+  and appends a conditional dedicated-file-tools hint (`read_file`, `edit_file`,
+  `grep_search`) to `ExecTool.Description()` when enabled.
+- Shell AST risk classifier & approval (`pkg/tools/shell_ast.go`, `pkg/tools/shell_heredoc.go`,
+  `pkg/tools/exec_approval.go`):
   uses pure-Go `mvdan.cc/sh/v3 v3.15.0` to classify commands (`RiskSafe`/`RiskUnknown`/
-  `RiskHighRisk`/`RiskBlocked`) and normalize ANSI-C quotes, backslash escapes, and `$IFS`.
+  `RiskHighRisk`/`RiskBlocked`), treat inline eval (`python`/`python3` `-c`/combined flags/
+  heredoc, `node` `-e`/`--eval`/`-p`/`--print`/combined flags/heredoc; stopping at positional
+  args, python `-m`, or node `-r`) as `RiskUnknown`, and normalize ANSI-C quotes, backslash
+  escapes, and `$IFS`.
+  `guardCommand` parses once (re-parsing only when masking alters text), runs
+  `hardlineDenyPatterns` (including `rm -rf /*`, `rm -r -f /`, `rm --recursive --force /`)
+  + `selfProtectionHardlinePatterns` (including `${HOME}/.picoclaw`) unconditionally, runs
+  `customDenyPatterns` on raw text, masks quoted heredocs conservatively
+  (`maskSafeQuotedHeredocsAST`: pure data consumers with safe pipe filters only, evaluating
+  entire pipelines as a unit, never masking inside `CmdSubst`, and rejecting relative binaries
+  plus unsafe `sort --compress-program`, `rg --pre`, and `sed -f`/`e`/`w` flags/commands)
+  before `defaultDenyPatterns` (which keeps `| sh`, `| bash`, `curl|bash`, `wget|bash`),
+  enforces AST `eval`/shell-sink checks on Unix when `denyPatterns` are enabled, runs
+  `opaqueFallbackPatterns` (including `\beval\b` and `$(...)`) only when AST parsing fails
+  or on Windows, expands `~`/PowerShell/CMD env vars into `maskedCmd` on Windows
+  (`expandWindowsPaths`), and validates workspace path containment on Unix via AST
+  `extractASTPathCandidatesFromAST` (`CallExpr.Args`/`Assigns`, `WordIter`, `TestClause`,
+  redirects, `file://`/`file://localhost/`, unmasked heredoc bodies, recursive shell `-c`, and
+  embedded path scans inside code-interpreter args without breaking `jq` filter literals),
+  falling back to regex when parsing fails or on Windows.
   `tools.exec.unknown_command_policy` defaults to `"block"`; AST risk checks run in both
   `"ask"` and `"block"` modes (`allNonSafeCallsMatchCustomAllow` evaluates wrappers such as
   `cd X &&` / `timeout N` without bypassing `RiskBlocked` or mixed risky calls). `"ask"`
@@ -69,13 +91,19 @@ Parent: `pkg/AGENTS.md`.
 - `exec` isolation & workspace hygiene (`pkg/tools/bwrap_sandbox.go`,
   `pkg/tools/secret_guard.go`, `pkg/tools/workspace_cleanup.go`):
   `tools.exec.sandbox` defaults to `"none"` and supports opt-in `"bwrap"` Linux
-  bubblewrap confinement; `IsSecretPath` blocks secret files (e.g., `config.json`,
-  `.security.yml`, `.env`, SSH keys) in `guardCommand`; `isNonLocalPathLiteral`
-  skips nonexistent printf URL templates (`%s`/`%d`/`%v`/`%q`), regex character
-  classes (`[`/`]`), and non-redirect single-segment root literals (e.g.
-  `/evaluate`) while keeping existing host paths, redirects, and `IsSecretPath`
-  strictly blocked; `PruneWorkspaceScratch` prunes `tmp/` (7d) and `.artifacts/`
-  (24h) at agent startup (`pkg/agent/instance.go`).
+  bubblewrap confinement using a minimal read-only system allowlist (no `--ro-bind / /`),
+  canonical symlink-resolved `--bind <workspace> <workspace>` / `--chdir` and
+  `--setenv HOME <workspace>`, optional `tools.exec.sandbox_ro_binds` / `sandbox_rw_binds`
+  (`resolveExtraBindsWithPatterns`, expanding `~/` and symlinks, synced to `guardCommand`
+  while still blocking `IsSecretPath`), a fail-closed startup canary probe
+  (`ProbeBwrapSandbox`), and `background=true` parity in `executeRun`/`runBackground`
+  (non-PTY wrapped in `bwrap` with `sanitizedExecEnv`; `pty=true` rejected under `bwrap`);
+  `IsSecretPath` blocks secret files (e.g., `config.json`, `.security.yml`, `.env`, SSH keys)
+  in `guardCommand`; `isNonLocalPathLiteralAST` skips nonexistent printf URL templates
+  (`%s`/`%d`/`%v`/`%q`), regex character classes (`[`/`]`), and non-redirect single-segment
+  root literals (e.g. `/evaluate`) while keeping existing host paths, redirects, and
+  `IsSecretPath` strictly blocked; `PruneWorkspaceScratch` prunes `tmp/` (7d) and
+  `.artifacts/` (24h) at agent startup (`pkg/agent/instance.go`).
 - `grep_search` (`pkg/tools/fs/grep_search.go`) is a pure-Go regex file search
   tool registered alongside `list_dir` in `pkg/agent/instance.go` (shares
   `readRestrict` and `allowReadPaths`).

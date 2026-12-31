@@ -38,8 +38,14 @@ Parent: `pkg/AGENTS.md`.
   (recording `cached_tokens` and `reasoning_tokens` without double-counting
   reasoning inside `completion_tokens`) alongside `TokenBudgetTracker`.
 - Per-turn loop detection (`tool_loop.go`) uses a bounded 16-call sliding window
-  (warn at 3, stop at 5 repeats) and tracks policy/safety/approval denials (stop at 4
-  consecutive or 6 total in window).
+  (warn at 3, stop at 5 repeats) and tracks policy/safety/approval denials via typed
+  `denialKind` (stop at 4 consecutive or 6 total in window, formatting
+  `deniedToolStopMessage` with UTF-8 rune-truncated last reason and unblock hints
+  including `deny patterns` for safety-guard stops, without misclassifying paths
+  containing `"approval"`). On `loopActionStop`, `pipeline_execute.go` emits skipped
+  `tool_call_id` placeholders via `skipRemainingToolCalls`, resets
+  `allResponsesHandled = false`, and `turn_coord.go` propagates `exec.finalContent`
+  via `resolveToolControlBreakFinalContent` (falling back to `DefaultResponse`).
 - `instance.go` registers `grep_search` alongside `list_dir` when `list_dir` is
   enabled (sharing `readRestrict` and `allowReadPaths`), and calls
   `tools.PruneWorkspaceScratch(workspace)` at agent startup.

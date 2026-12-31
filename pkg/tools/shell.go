@@ -37,13 +37,14 @@ func getSessionManager() *SessionManager {
 }
 
 type ExecTool struct {
-	workingDir          string
-	timeout             time.Duration
-	denyPatterns        []*regexp.Regexp
-	allowPatterns       []*regexp.Regexp
-	customAllowPatterns []*regexp.Regexp
-	allowedPathPatterns []*regexp.Regexp
-	restrictToWorkspace    bool
+	workingDir           string
+	timeout              time.Duration
+	denyPatterns         []*regexp.Regexp
+	customDenyPatterns   []*regexp.Regexp
+	allowPatterns        []*regexp.Regexp
+	customAllowPatterns  []*regexp.Regexp
+	allowedPathPatterns  []*regexp.Regexp
+	restrictToWorkspace  bool
 	allowRemote            bool
 	maxOutputChars         int
 	unknownCommandPolicy   string
@@ -51,48 +52,69 @@ type ExecTool struct {
 	approvalAlwaysScope    string
 	approvalAlwaysTTL      time.Duration
 	sandbox                string
+	sandboxROBinds         []string
+	sandboxRWBinds         []string
+	sandboxProbeErr        error
+	fileToolsHint          string
 	sessionManager         *SessionManager
 	sessionCwdMu           sync.RWMutex
 	sessionCwds            map[string]string
 }
 
 var (
-	defaultDenyPatterns = []*regexp.Regexp{
-		regexp.MustCompile(`\brm\s+-[rf]{1,2}\b`),
-		regexp.MustCompile(`\bdel\s+/[fq]\b`),
-		regexp.MustCompile(`\brmdir\s+/s\b`),
-		// Match disk wiping commands (must be followed by space/args)
-		regexp.MustCompile(
-			`(^|[^-\w])\b(format|mkfs|diskpart)\b\s`,
-		),
+	// hardlineDenyPatterns cannot be disabled by enable_deny_patterns=false or custom_allow_patterns.
+	hardlineDenyPatterns = []*regexp.Regexp{
+		regexp.MustCompile(`(^|[^-\w])\b(format|mkfs|diskpart)\b\s`),
 		regexp.MustCompile(`\bdd\s+if=`),
-		// Block writes to block devices (all common naming schemes).
 		regexp.MustCompile(
 			`>\s*/dev/(sd[a-z]|hd[a-z]|vd[a-z]|xvd[a-z]|nvme\d|mmcblk\d|loop\d|dm-\d|md\d|sr\d|nbd\d)`,
 		),
 		regexp.MustCompile(`\b(shutdown|reboot|poweroff)\b`),
 		regexp.MustCompile(`:\(\)\s*\{.*\};\s*:`),
+		regexp.MustCompile(`\brm\s+((-[rRf]+|--recursive|--force)\s+)+/($|\*|\s|etc\b|usr\b|var\b|bin\b|sbin\b|lib\b|boot\b|dev\b|proc\b|sys\b|home\s*$)`),
+		regexp.MustCompile(`\bkill\s+-9\s+1\b`),
+		regexp.MustCompile(`\bkill\s+-1\b`),
+		regexp.MustCompile(`\.picoclaw-trash`),
+	}
+
+	// selfProtectionHardlinePatterns protect the PicoClaw runtime, state dir, and service.
+	selfProtectionHardlinePatterns = []*regexp.Regexp{
+		regexp.MustCompile(`\b(rm|rmdir|mv|chmod|chown|shred|unlink)\b.*(~|\$\{?home\}?|/home/[^/\s]+|/root)/\.picoclaw(/|\s|$)`),
+		regexp.MustCompile(`>\s*(~|\$\{?home\}?|/home/[^/\s]+|/root)/\.picoclaw(/|\s|$)`),
+		regexp.MustCompile(`\b(pkill|killall)\b.*\bpicoclaw\b`),
+		regexp.MustCompile(`\bsystemctl\s+(stop|disable|mask)\s+picoclaw`),
+	}
+
+	// opaqueFallbackPatterns only run when AST parsing fails or on Windows.
+	opaqueFallbackPatterns = []*regexp.Regexp{
 		regexp.MustCompile(`\$\([^)]+\)`),
 		regexp.MustCompile(`\$\{[^}]+\}`),
 		regexp.MustCompile("`[^`]+`"),
-		regexp.MustCompile(`\|\s*sh\b`),
-		regexp.MustCompile(`\|\s*bash\b`),
-		regexp.MustCompile(`;\s*rm\s+-[rf]`),
-		regexp.MustCompile(`&&\s*rm\s+-[rf]`),
-		regexp.MustCompile(`\|\|\s*rm\s+-[rf]`),
 		regexp.MustCompile(`<<\s*EOF`),
 		regexp.MustCompile(`\$\(\s*cat\s+`),
 		regexp.MustCompile(`\$\(\s*curl\s+`),
 		regexp.MustCompile(`\$\(\s*wget\s+`),
 		regexp.MustCompile(`\$\(\s*which\s+`),
+		regexp.MustCompile(`\beval\b`),
+	}
+
+	defaultDenyPatterns = []*regexp.Regexp{
+		regexp.MustCompile(`\brm\s+-[rf]{1,2}\b`),
+		regexp.MustCompile(`\bdel\s+/[fq]\b`),
+		regexp.MustCompile(`\brmdir\s+/s\b`),
+		regexp.MustCompile(`;\s*rm\s+-[rf]`),
+		regexp.MustCompile(`&&\s*rm\s+-[rf]`),
+		regexp.MustCompile(`\|\|\s*rm\s+-[rf]`),
+		regexp.MustCompile(`\|\s*sh\b`),
+		regexp.MustCompile(`\|\s*bash\b`),
+		regexp.MustCompile(`\bcurl\b.*\|\s*(sh|bash)`),
+		regexp.MustCompile(`\bwget\b.*\|\s*(sh|bash)`),
 		regexp.MustCompile(`\bsudo\b`),
 		regexp.MustCompile(`\bchmod\s+[0-7]{3,4}\b`),
 		regexp.MustCompile(`\bchown\b`),
 		regexp.MustCompile(`\bpkill\b`),
 		regexp.MustCompile(`\bkillall\b`),
 		regexp.MustCompile(`\bkill\b`),
-		regexp.MustCompile(`\bcurl\b.*\|\s*(sh|bash)`),
-		regexp.MustCompile(`\bwget\b.*\|\s*(sh|bash)`),
 		regexp.MustCompile(`\bnpm\s+install\s+-g\b`),
 		regexp.MustCompile(`\bpip\s+install\s+--user\b`),
 		regexp.MustCompile(`\bapt\s+(install|remove|purge)\b`),
@@ -103,7 +125,6 @@ var (
 		regexp.MustCompile(`\bgit\s+push\b`),
 		regexp.MustCompile(`\bgit\s+force\b`),
 		regexp.MustCompile(`\bssh\b.*@`),
-		regexp.MustCompile(`\beval\b`),
 		regexp.MustCompile(`\bsource\s+.*\.sh\b`),
 	}
 
@@ -155,6 +176,7 @@ func NewExecToolWithConfig(
 	allowPaths ...[]*regexp.Regexp,
 ) (*ExecTool, error) {
 	denyPatterns := make([]*regexp.Regexp, 0)
+	customDenyPatterns := make([]*regexp.Regexp, 0)
 	customAllowPatterns := make([]*regexp.Regexp, 0)
 	var allowedPathPatterns []*regexp.Regexp
 	allowRemote := true
@@ -180,7 +202,7 @@ func NewExecToolWithConfig(
 					if err != nil {
 						return nil, fmt.Errorf("invalid custom deny pattern %q: %w", pattern, err)
 					}
-					denyPatterns = append(denyPatterns, re)
+					customDenyPatterns = append(customDenyPatterns, re)
 				}
 			}
 		} else {
@@ -208,6 +230,10 @@ func NewExecToolWithConfig(
 	approvalAlwaysScope := "command"
 	approvalAlwaysTTL := 60 * time.Minute
 	sandboxMode := "none"
+	var sandboxROBinds []string
+	var sandboxRWBinds []string
+	var sandboxProbeErr error
+	var enabledFileTools []string
 	if cfg != nil && cfg.Tools.Exec.TimeoutSeconds > 0 {
 		timeout = time.Duration(cfg.Tools.Exec.TimeoutSeconds) * time.Second
 	}
@@ -220,12 +246,41 @@ func NewExecToolWithConfig(
 		approvalAlwaysScope = cfg.Tools.Exec.EffectiveApprovalAlwaysScope()
 		approvalAlwaysTTL = time.Duration(cfg.Tools.Exec.EffectiveApprovalAlwaysTTLMinutes()) * time.Minute
 		sandboxMode = cfg.Tools.Exec.EffectiveSandbox()
+		if sandboxMode == "bwrap" {
+			var roPats, rwPats []*regexp.Regexp
+			sandboxROBinds, roPats = resolveExtraBindsWithPatterns(cfg.Tools.Exec.SandboxROBinds)
+			sandboxRWBinds, rwPats = resolveExtraBindsWithPatterns(cfg.Tools.Exec.SandboxRWBinds)
+			allowedPathPatterns = append(allowedPathPatterns, roPats...)
+			allowedPathPatterns = append(allowedPathPatterns, rwPats...)
+			if runtime.GOOS != "windows" {
+				if probeErr := ProbeBwrapSandbox(workingDir); probeErr != nil {
+					sandboxProbeErr = probeErr
+					logger.WarnCF("tools", "bwrap startup canary probe failed (fail-closed)", map[string]any{
+						"error": probeErr.Error(),
+					})
+				}
+			}
+		}
+		if cfg.Tools.IsToolEnabled("read_file") {
+			enabledFileTools = append(enabledFileTools, "read_file")
+		}
+		if cfg.Tools.IsToolEnabled("edit_file") {
+			enabledFileTools = append(enabledFileTools, "edit_file")
+		}
+		if cfg.Tools.IsToolEnabled("list_dir") {
+			enabledFileTools = append(enabledFileTools, "grep_search")
+		}
+	}
+	fileToolsHint := ""
+	if len(enabledFileTools) > 0 {
+		fileToolsHint = "\nPrefer dedicated file tools over shell commands when available (" + strings.Join(enabledFileTools, ", ") + ")."
 	}
 
 	return &ExecTool{
 		workingDir:           workingDir,
 		timeout:              timeout,
 		denyPatterns:         denyPatterns,
+		customDenyPatterns:   customDenyPatterns,
 		allowPatterns:        nil,
 		customAllowPatterns:  customAllowPatterns,
 		allowedPathPatterns:  allowedPathPatterns,
@@ -237,6 +292,10 @@ func NewExecToolWithConfig(
 		approvalAlwaysScope:  approvalAlwaysScope,
 		approvalAlwaysTTL:    approvalAlwaysTTL,
 		sandbox:              sandboxMode,
+		sandboxROBinds:       sandboxROBinds,
+		sandboxRWBinds:       sandboxRWBinds,
+		sandboxProbeErr:      sandboxProbeErr,
+		fileToolsHint:        fileToolsHint,
 		sessionManager:       getSessionManager(),
 	}, nil
 }
@@ -246,7 +305,7 @@ func (t *ExecTool) Name() string {
 }
 
 func (t *ExecTool) Description() string {
-	return `Execute shell commands. Use background=true for long-running commands (returns sessionId). Use pty=true for interactive commands (can combine with background=true). Use poll/read/write/send-keys/kill with sessionId to manage background sessions. Sessions auto-cleanup 30 minutes after process exits; use kill to terminate early. Output buffer limit: 1MB.`
+	return `Execute shell commands. Use background=true for long-running commands (returns sessionId). Use pty=true for interactive commands (can combine with background=true). Use poll/read/write/send-keys/kill with sessionId to manage background sessions. Sessions auto-cleanup 30 minutes after process exits; use kill to terminate early. Output buffer limit: 1MB.` + t.fileToolsHint
 }
 
 //nolint:dupl // Tool parameter schemas intentionally use similar JSON-schema map literals.
@@ -462,11 +521,36 @@ func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolRes
 		}
 	}
 
+	if t.sandbox == "bwrap" && runtime.GOOS != "windows" {
+		if t.sandboxProbeErr != nil {
+			return ErrorResult(fmt.Sprintf("exec sandbox=bwrap failed canary probe: %v", t.sandboxProbeErr))
+		}
+		if isBackground && isPty {
+			return ErrorResult("exec sandbox=bwrap does not support pty=true background sessions")
+		}
+	}
+
 	if isBackground {
 		return t.runBackground(ctx, command, cwd, isPty)
 	}
 
 	return t.runSync(ctx, command, cwd, !explicitCwd)
+}
+
+func (t *ExecTool) buildBwrapCmd(ctx context.Context, cwd, command string) (*exec.Cmd, error) {
+	if t.sandboxProbeErr != nil {
+		return nil, fmt.Errorf("exec sandbox=bwrap failed canary probe: %w", t.sandboxProbeErr)
+	}
+	bwrapBin, lookErr := exec.LookPath("bwrap")
+	if lookErr != nil {
+		return nil, errors.New("exec sandbox=bwrap requested, but bwrap was not found in PATH")
+	}
+	homeDir, _ := os.UserHomeDir()
+	bwrapArgs := BuildBwrapArgsWithBinds(t.workingDir, cwd, homeDir, command, t.sandboxROBinds, t.sandboxRWBinds)
+	if ctx != nil {
+		return exec.CommandContext(ctx, bwrapBin, bwrapArgs...), nil
+	}
+	return exec.Command(bwrapBin, bwrapArgs...), nil
 }
 
 func (t *ExecTool) matchesCustomAllow(command string) bool {
@@ -516,13 +600,11 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string, trackCwd bo
 			execCommand = wrapCommandWithCwdMarker(command, cwdMarker)
 		}
 		if t.sandbox == "bwrap" {
-			bwrapBin, lookErr := exec.LookPath("bwrap")
-			if lookErr != nil {
-				return ErrorResult("exec sandbox=bwrap requested, but bwrap was not found in PATH")
+			var bwrapErr error
+			cmd, bwrapErr = t.buildBwrapCmd(cmdCtx, cwd, execCommand)
+			if bwrapErr != nil {
+				return ErrorResult(bwrapErr.Error())
 			}
-			homeDir, _ := os.UserHomeDir()
-			bwrapArgs := BuildBwrapArgs(t.workingDir, cwd, homeDir, execCommand)
-			cmd = exec.CommandContext(cmdCtx, bwrapBin, bwrapArgs...)
 		} else {
 			cmd = exec.CommandContext(cmdCtx, "sh", "-c", execCommand)
 		}
@@ -679,6 +761,16 @@ func (t *ExecTool) runBackground(ctx context.Context, command, cwd string, ptyEn
 	var cmd *exec.Cmd
 	if runtime.GOOS == "windows" {
 		cmd = exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", command)
+	} else if t.sandbox == "bwrap" {
+		if ptyEnabled {
+			return ErrorResult("exec sandbox=bwrap does not support pty=true background sessions")
+		}
+		var bwrapErr error
+		cmd, bwrapErr = t.buildBwrapCmd(nil, cwd, command)
+		if bwrapErr != nil {
+			return ErrorResult(bwrapErr.Error())
+		}
+		cmd.Env = sanitizedExecEnv(os.Environ(), cwd)
 	} else {
 		cmd = exec.Command("sh", "-c", command)
 	}
@@ -1296,6 +1388,16 @@ func (t *ExecTool) executeSendKeys(args map[string]any) *ToolResult {
 	}
 }
 
+// expandWindowsPaths expands PowerShell ($env:VAR), CMD (%VAR%), and ~
+// references to concrete paths before workspace containment checks on Windows.
+func expandWindowsPaths(cmd, homeDir string) string {
+	cmd = expandPowerShellEnvVars(cmd)
+	if homeDir != "" {
+		cmd = strings.ReplaceAll(cmd, "~", filepath.FromSlash(homeDir))
+	}
+	return cmd
+}
+
 // expandPowerShellEnvVars expands environment variable syntax used by both
 // PowerShell ($env:VAR) and CMD (%VAR%) to their actual values.
 func expandPowerShellEnvVars(cmd string) string {
@@ -1338,12 +1440,62 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 	cmd := strings.TrimSpace(command)
 	lower := strings.ToLower(cmd)
 
-	// Deny patterns always apply, even when a command matches a custom allow rule.
-	// Custom allow rules can permit a command, but must not disable secret-safety
-	// deny rules such as jq env access checks (#3079).
-	for _, pattern := range t.denyPatterns {
+	// Hardline and self-protection deny patterns always apply, even when
+	// enable_deny_patterns=false or custom_allow_patterns is permissive.
+	for _, pattern := range hardlineDenyPatterns {
+		if pattern.MatchString(lower) {
+			return "Command blocked by safety guard (hardline dangerous pattern detected)"
+		}
+	}
+	for _, pattern := range selfProtectionHardlinePatterns {
+		if pattern.MatchString(lower) {
+			return "Command blocked by safety guard (self-protection rule triggered)"
+		}
+	}
+
+	// Custom deny patterns always run on the raw command string so secret-safety
+	// rules (e.g. jq $ENV checks, #3079) cannot be bypassed by heredoc masking.
+	for _, pattern := range t.customDenyPatterns {
 		if pattern.MatchString(lower) {
 			return "Command blocked by safety guard (dangerous pattern detected)"
+		}
+	}
+
+	rawProg, parseOK := parseBashAST(cmd)
+	maskedCmd := cmd
+	maskedProg := rawProg
+	maskedParseOK := parseOK
+	if parseOK && rawProg != nil {
+		maskedCmd = maskSafeQuotedHeredocsAST(cmd, rawProg)
+		if maskedCmd != cmd {
+			maskedProg, maskedParseOK = parseBashAST(maskedCmd)
+		}
+	}
+	maskedLower := strings.ToLower(maskedCmd)
+
+	// Default deny patterns run on the conservatively-masked command string.
+	for _, pattern := range t.denyPatterns {
+		if pattern.MatchString(maskedLower) {
+			return "Command blocked by safety guard (dangerous pattern detected)"
+		}
+	}
+
+	// On AST parse success (Unix), enforce eval invocations and shell pipe sinks
+	// structurally so prose (echo "eval ...") stays allowed while real eval and
+	// pipe-to-shell commands stay blocked even for write/send-keys or allow mode.
+	if len(t.denyPatterns) > 0 && maskedParseOK && maskedProg != nil && runtime.GOOS != "windows" {
+		if astHasEvalOrShellSink(maskedProg) {
+			return "Command blocked by safety guard (dangerous pattern detected)"
+		}
+	}
+
+	// Opaque fallback patterns only run when AST parsing failed or on Windows
+	// (when deny patterns are enabled).
+	if len(t.denyPatterns) > 0 && (!parseOK || runtime.GOOS == "windows") {
+		for _, pattern := range opaqueFallbackPatterns {
+			if pattern.MatchString(maskedLower) {
+				return "Command blocked by safety guard (dangerous pattern detected)"
+			}
 		}
 	}
 
@@ -1386,28 +1538,40 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 		// file:// URIs are still validated against the workspace boundary.
 		webSchemes := []string{"http:", "https:", "ftp:", "ftps:", "sftp:", "ssh:", "git:"}
 
-		// On Windows, expand ~ and PowerShell environment variables ($env:VAR) before path checking
+		// On Windows, expand ~ and PowerShell/CMD environment variables before regex path checking.
 		if runtime.GOOS == "windows" {
-			// Expand PowerShell environment variables ($env:VAR and ${env:VAR})
-			cmd = expandPowerShellEnvVars(cmd)
-			// Also expand ~ for completeness
-			if home, err := os.UserHomeDir(); err == nil {
-				cmd = strings.ReplaceAll(cmd, "~", filepath.FromSlash(home))
-			}
+			home, _ := os.UserHomeDir()
+			cmd = expandWindowsPaths(cmd, home)
+			maskedCmd = expandWindowsPaths(maskedCmd, home)
 		}
 
-		matchIndices := absolutePathPattern.FindAllStringIndex(cmd, -1)
+		if runtime.GOOS != "windows" && maskedParseOK && maskedProg != nil {
+			candidates := extractASTPathCandidatesFromAST(maskedCmd, maskedProg, 0)
+			for _, cand := range candidates {
+				if isWebURLWord(cand.rawPath, webSchemes) || isSchemelessDomainPath(cand.rawPath, cwd) {
+					continue
+				}
+				if msg := checkWorkspacePathCandidate(
+					cand.rawPath,
+					cwdPath,
+					workspaceRoot,
+					cand.isRedirect,
+					t.allowedPathPatterns,
+				); msg != "" {
+					return msg
+				}
+			}
+			return ""
+		}
+
+		matchIndices := absolutePathPattern.FindAllStringIndex(maskedCmd, -1)
 
 		for _, loc := range matchIndices {
-			raw := cmd[loc[0]:loc[1]]
+			raw := maskedCmd[loc[0]:loc[1]]
 
 			// Skip URL path components that look like they're from web URLs.
-			// When a URL like "https://github.com" is parsed, the regex captures
-			// "//github.com" as a match (the path portion after "https:").
-			// Use the exact match position (loc[0]) so that duplicate //path substrings
-			// in the same command are each evaluated at their own position.
 			if strings.HasPrefix(raw, "//") && loc[0] > 0 {
-				before := cmd[:loc[0]]
+				before := maskedCmd[:loc[0]]
 				isWebURL := false
 
 				for _, scheme := range webSchemes {
@@ -1423,75 +1587,29 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 			}
 
 			// Skip scheme-less URL paths like "wttr.in/Beijing".
-			// When a /path is immediately preceded by a token that looks
-			// like a domain name and that token does NOT exist as a local
-			// filesystem entry, treat the path as part of a URL and skip
-			// workspace sandbox validation.
-			//
-			// The local-path-exists guard prevents symlink bypass: if
-			// "foo.bar" exists as a local symlink or directory, the path
-			// still undergoes full workspace validation (see #2965).
 			if loc[0] > 0 && raw[0] == '/' {
-				// Find the token immediately before the "/".
 				j := loc[0] - 1
-				for j >= 0 && !isShellTokenBoundary(cmd[j]) {
+				for j >= 0 && !isShellTokenBoundary(maskedCmd[j]) {
 					j--
 				}
-				token := cmd[j+1 : loc[0]]
+				token := maskedCmd[j+1 : loc[0]]
 				if looksLikeDomain(token) && !localPathExists(cwd, token) {
 					continue
 				}
 			}
 
-			rawPath := strings.TrimRight(commandPathTextFromMatch(cmd, loc[0], loc[1]), ";,)]}|&<>")
+			rawPath := strings.TrimRight(commandPathTextFromMatch(maskedCmd, loc[0], loc[1]), ";,)]}|&<>")
 			if rawPath == "" {
 				continue
 			}
-			p, err := commandPathAbs(rawPath, cwdPath)
-			if err != nil {
-				continue
-			}
-
-			// Windows-specific: normalize paths to block ADS and extended-length paths
-			if runtime.GOOS == "windows" {
-				// Strip \\?\ prefix (extended-length path)
-				p = strings.TrimPrefix(p, `\\?\`)
-				// Strip NTFS alternate data streams (only if colon is not at position 1 = drive letter)
-				if idx := strings.Index(p, ":"); idx > 1 {
-					p = p[:idx]
-				}
-			}
-
-			// Check symlinks and junctions
-			resolved, err := filepath.EvalSymlinks(p)
-			if err == nil {
-				p = resolved
-			}
-
-			if IsSecretPath(p) {
-				return fmt.Sprintf("Command blocked by safety guard (protected secret path: %s)", p)
-			}
-			if safePaths[p] {
-				continue
-			}
-			if isAllowedPath(p, t.allowedPathPatterns) {
-				continue
-			}
-
-			rel, err := filepath.Rel(workspaceRoot, p)
-			if err != nil {
-				continue
-			}
-
-			if strings.HasPrefix(rel, "..") {
-				if isNonLocalPathLiteral(cmd, rawPath, p, loc[0]) {
-					continue
-				}
-				return fmt.Sprintf(
-					"Command blocked by safety guard (path outside working dir: %s; cwd is already %s)",
-					p,
-					cwdPath,
-				)
+			if msg := checkWorkspacePathCandidate(
+				rawPath,
+				cwdPath,
+				workspaceRoot,
+				isPrecededByRedirect(maskedCmd, loc[0]),
+				t.allowedPathPatterns,
+			); msg != "" {
+				return msg
 			}
 		}
 	}
@@ -1499,11 +1617,85 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 	return ""
 }
 
-// isNonLocalPathLiteral returns true for slash-prefixed literals that clearly
+func isWebURLWord(word string, webSchemes []string) bool {
+	for _, scheme := range webSchemes {
+		if strings.HasPrefix(word, scheme+"//") {
+			return true
+		}
+	}
+	return false
+}
+
+func isSchemelessDomainPath(word, cwd string) bool {
+	slashIdx := strings.IndexByte(word, '/')
+	if slashIdx <= 0 {
+		return false
+	}
+	host := word[:slashIdx]
+	return looksLikeDomain(host) && !localPathExists(cwd, host)
+}
+
+func checkWorkspacePathCandidate(
+	rawPath string,
+	cwdPath string,
+	workspaceRoot string,
+	isRedirect bool,
+	allowedPathPatterns []*regexp.Regexp,
+) string {
+	rawPath = strings.TrimRight(rawPath, ";,)]}|&<>")
+	if rawPath == "" {
+		return ""
+	}
+	if strings.HasPrefix(rawPath, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			rawPath = filepath.Join(home, rawPath[2:])
+		}
+	}
+	p, err := commandPathAbs(rawPath, cwdPath)
+	if err != nil {
+		return ""
+	}
+
+	if runtime.GOOS == "windows" {
+		p = strings.TrimPrefix(p, `\\?\`)
+		if idx := strings.Index(p, ":"); idx > 1 {
+			p = p[:idx]
+		}
+	}
+
+	if resolved, err := filepath.EvalSymlinks(p); err == nil {
+		p = resolved
+	}
+
+	if IsSecretPath(p) {
+		return fmt.Sprintf("Command blocked by safety guard (protected secret path: %s)", p)
+	}
+	if safePaths[p] || isAllowedPath(p, allowedPathPatterns) {
+		return ""
+	}
+
+	rel, err := filepath.Rel(workspaceRoot, p)
+	if err != nil {
+		return ""
+	}
+	if strings.HasPrefix(rel, "..") {
+		if isNonLocalPathLiteralAST(rawPath, p, isRedirect) {
+			return ""
+		}
+		return fmt.Sprintf(
+			"Command blocked by safety guard (path outside working dir: %s; cwd is already %s)",
+			p,
+			cwdPath,
+		)
+	}
+	return ""
+}
+
+// isNonLocalPathLiteralAST returns true for slash-prefixed literals that clearly
 // represent printf URL templates (e.g. "/tabs/%s/evaluate"), regex character
 // classes (e.g. "/[0-9]*"), or nonexistent single-segment root literals
 // (e.g. "/evaluate") that are not redirection targets.
-func isNonLocalPathLiteral(cmd, rawPath, absPath string, matchStart int) bool {
+func isNonLocalPathLiteralAST(rawPath, absPath string, isRedirect bool) bool {
 	if !strings.HasPrefix(rawPath, "/") {
 		return false
 	}
@@ -1517,7 +1709,7 @@ func isNonLocalPathLiteral(cmd, rawPath, absPath string, matchStart int) bool {
 		strings.Contains(rawPath, "%q") {
 		return true
 	}
-	if filepath.Dir(absPath) == "/" && absPath != "/" && !isPrecededByRedirect(cmd, matchStart) {
+	if filepath.Dir(absPath) == "/" && absPath != "/" && !isRedirect {
 		return true
 	}
 	return false

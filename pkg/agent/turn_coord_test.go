@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/routing"
 	"github.com/sipeed/picoclaw/pkg/session"
+	"github.com/sipeed/picoclaw/pkg/tools"
 )
 
 // =============================================================================
@@ -1123,5 +1125,157 @@ func TestTurnState_SkillContextSnapshotsTrackLatestSuccessfulPath(t *testing.T) 
 	}
 	if snapshots[1].Sequence != 2 || snapshots[1].Trigger != skillContextTriggerContextRetryRebuild {
 		t.Fatalf("snapshots[1] = %+v, want sequence=2 trigger=%q", snapshots[1], skillContextTriggerContextRetryRebuild)
+	}
+}
+
+type turnCoordMockTool struct {
+	name            string
+	result          *tools.ToolResult
+	responseHandled bool
+}
+
+func (m *turnCoordMockTool) Name() string        { return m.name }
+func (m *turnCoordMockTool) Description() string { return "mock tool for turn_coord tests" }
+func (m *turnCoordMockTool) Parameters() map[string]any {
+	return map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"n": map[string]any{"type": "integer"},
+			"k": map[string]any{"type": "string"},
+		},
+	}
+}
+func (m *turnCoordMockTool) Execute(_ context.Context, _ map[string]any) *tools.ToolResult {
+	res := *m.result
+	res.ResponseHandled = m.responseHandled
+	return &res
+}
+
+func TestRunTurn_LoopActionStopPropagatesFinalContent(t *testing.T) {
+	provider := &sequenceProvider{
+		responses: []*providers.LLMResponse{
+			{
+				ToolCalls: []providers.ToolCall{
+					{ID: "c1", Name: "mock_denied", Arguments: map[string]any{"n": 1}},
+					{ID: "c2", Name: "mock_denied", Arguments: map[string]any{"n": 2}},
+					{ID: "c3", Name: "mock_denied", Arguments: map[string]any{"n": 3}},
+					{ID: "c4", Name: "mock_denied", Arguments: map[string]any{"n": 4}},
+					{ID: "c5", Name: "mock_denied", Arguments: map[string]any{"n": 5}},
+				},
+				FinishReason: "tool_calls",
+			},
+		},
+	}
+	al, agent, cleanup := newTurnCoordTestLoop(t, provider)
+	defer cleanup()
+
+	agent.Tools.Register(&turnCoordMockTool{
+		name: "mock_denied",
+		result: &tools.ToolResult{
+			ForLLM:  "Command blocked by safety guard (path outside working dir: /etc/passwd)",
+			IsError: true,
+		},
+	})
+
+	pipeline := NewPipeline(al)
+	opts := makeTestProcessOpts("test-session-denial-stop")
+	ts := newTurnState(agent, opts, turnEventScope{
+		turnID:  "turn-denial-stop",
+		context: newTurnContext(nil, nil, nil),
+	})
+
+	result, err := al.runTurn(context.Background(), ts, pipeline)
+	if err != nil {
+		t.Fatalf("runTurn failed: %v", err)
+	}
+	if result.status != TurnEndStatusCompleted {
+		t.Fatalf("status = %v, want %v", result.status, TurnEndStatusCompleted)
+	}
+	if result.finalContent == "" {
+		t.Fatal("expected non-empty finalContent on loopActionStop, got empty string")
+	}
+	if !strings.Contains(result.finalContent, "safety guard") {
+		t.Fatalf("finalContent = %q, expected safety guard explanation", result.finalContent)
+	}
+
+	// Verify mid-batch skipped tool_call_id (c5) received a placeholder tool message.
+	hist := agent.Sessions.GetHistory(ts.sessionKey)
+	foundC5 := false
+	for _, msg := range hist {
+		if msg.Role == "tool" && msg.ToolCallID == "c5" {
+			foundC5 = true
+			break
+		}
+	}
+	if !foundC5 {
+		t.Fatalf("expected placeholder skipped tool message for ToolCallID c5 in session history")
+	}
+
+	// Last persisted message should be non-empty assistant stop message.
+	if len(hist) == 0 || hist[len(hist)-1].Role != "assistant" || hist[len(hist)-1].Content != result.finalContent {
+		t.Fatalf("last history message = %+v, want assistant with content %q", hist[len(hist)-1], result.finalContent)
+	}
+}
+
+func TestRunTurn_LoopActionStopResponseHandledRepeatStop(t *testing.T) {
+	provider := &sequenceProvider{
+		responses: []*providers.LLMResponse{
+			{
+				ToolCalls: []providers.ToolCall{
+					{ID: "r1", Name: "mock_handled", Arguments: map[string]any{"k": "v"}},
+					{ID: "r2", Name: "mock_handled", Arguments: map[string]any{"k": "v"}},
+					{ID: "r3", Name: "mock_handled", Arguments: map[string]any{"k": "v"}},
+					{ID: "r4", Name: "mock_handled", Arguments: map[string]any{"k": "v"}},
+					{ID: "r5", Name: "mock_handled", Arguments: map[string]any{"k": "v"}},
+				},
+				FinishReason: "tool_calls",
+			},
+		},
+	}
+	al, agent, cleanup := newTurnCoordTestLoop(t, provider)
+	defer cleanup()
+
+	agent.Tools.Register(&turnCoordMockTool{
+		name:            "mock_handled",
+		responseHandled: true,
+		result: &tools.ToolResult{
+			ForLLM: "ok",
+		},
+	})
+
+	pipeline := NewPipeline(al)
+	opts := makeTestProcessOpts("test-session-handled-repeat")
+	ts := newTurnState(agent, opts, turnEventScope{
+		turnID:  "turn-handled-repeat",
+		context: newTurnContext(nil, nil, nil),
+	})
+
+	result, err := al.runTurn(context.Background(), ts, pipeline)
+	if err != nil {
+		t.Fatalf("runTurn failed: %v", err)
+	}
+	if result.finalContent == "" || !strings.Contains(result.finalContent, "loop") {
+		t.Fatalf("finalContent = %q, expected non-empty tool loop stop message", result.finalContent)
+	}
+}
+
+func TestResolveToolControlBreakFinalContent(t *testing.T) {
+	if got := resolveToolControlBreakFinalContent(&turnExecution{
+		allResponsesHandled: true,
+		finalContent:        "ignored",
+	}, "default"); got != "" {
+		t.Fatalf("allResponsesHandled=true: got %q, want empty", got)
+	}
+	if got := resolveToolControlBreakFinalContent(&turnExecution{
+		allResponsesHandled: false,
+		finalContent:        "loop stop",
+	}, "default"); got != "loop stop" {
+		t.Fatalf("explicit finalContent: got %q, want %q", got, "loop stop")
+	}
+	if got := resolveToolControlBreakFinalContent(&turnExecution{
+		allResponsesHandled: false,
+		finalContent:        "",
+	}, "default"); got != "default" {
+		t.Fatalf("empty finalContent fallback: got %q, want %q", got, "default")
 	}
 }

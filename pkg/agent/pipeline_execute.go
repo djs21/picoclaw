@@ -782,6 +782,14 @@ toolLoop:
 		}
 
 		if loopAction == loopActionStop {
+			messages = p.skipRemainingToolCalls(
+				ts,
+				normalizedToolCalls[i+1:],
+				messages,
+				"tool loop stop",
+				"Skipped due to tool loop stop.",
+			)
+			exec.allResponsesHandled = false
 			exec.messages = messages
 			exec.finalContent = loopMsg
 			return ToolControlBreak
@@ -811,27 +819,13 @@ toolLoop:
 						"skipped":   remaining,
 						"reason":    skipReason,
 					})
-				for j := i + 1; j < len(normalizedToolCalls); j++ {
-					skippedTC := normalizedToolCalls[j]
-					al.emitEvent(
-						runtimeevents.KindAgentToolExecSkipped,
-						ts.eventMeta("runTurn", "turn.tool.skipped"),
-						ToolExecSkippedPayload{
-							Tool:   skippedTC.Name,
-							Reason: skipReason,
-						},
-					)
-					skippedMsg := providers.Message{
-						Role:       "tool",
-						Content:    skipMessage,
-						ToolCallID: skippedTC.ID,
-					}
-					messages = append(messages, skippedMsg)
-					if !ts.opts.NoHistory {
-						ts.agent.Sessions.AddFullMessage(ts.sessionKey, skippedMsg)
-						ts.recordPersistedMessage(skippedMsg)
-					}
-				}
+				messages = p.skipRemainingToolCalls(
+					ts,
+					normalizedToolCalls[i+1:],
+					messages,
+					skipReason,
+					skipMessage,
+				)
 			}
 			break toolLoop
 		}
@@ -928,4 +922,34 @@ toolLoop:
 		"agent_id": ts.agent.ID, "iteration": iteration,
 	})
 	return ToolControlContinue
+}
+
+func (p *Pipeline) skipRemainingToolCalls(
+	ts *turnState,
+	remaining []providers.ToolCall,
+	messages []providers.Message,
+	reason string,
+	content string,
+) []providers.Message {
+	for _, skippedTC := range remaining {
+		p.al.emitEvent(
+			runtimeevents.KindAgentToolExecSkipped,
+			ts.eventMeta("runTurn", "turn.tool.skipped"),
+			ToolExecSkippedPayload{
+				Tool:   skippedTC.Name,
+				Reason: reason,
+			},
+		)
+		skippedMsg := providers.Message{
+			Role:       "tool",
+			Content:    content,
+			ToolCallID: skippedTC.ID,
+		}
+		messages = append(messages, skippedMsg)
+		if !ts.opts.NoHistory {
+			ts.agent.Sessions.AddFullMessage(ts.sessionKey, skippedMsg)
+			ts.recordPersistedMessage(skippedMsg)
+		}
+	}
+	return messages
 }

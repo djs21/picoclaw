@@ -155,3 +155,45 @@ func TestClassifyShellCommandAST(t *testing.T) {
 		}
 	}
 }
+
+func TestClassifyShellCommandAST_InlineEvalRiskUnknown(t *testing.T) {
+	tests := []struct {
+		command string
+		want    ExecRisk
+		wantExe string
+	}{
+		{"python3 script.py", RiskSafe, ""},
+		{"python3 script.py -c config.toml", RiskSafe, ""},
+		{"python3 -m pytest", RiskSafe, ""},
+		{"python3 -m pytest -c pytest.ini", RiskSafe, ""},
+		{"python3 -c 'print(1)'", RiskUnknown, "python3"},
+		{"python3 -c'print(1)'", RiskUnknown, "python3"},
+		{"python3 -uc 'print(1)'", RiskUnknown, "python3"},
+		{"python3 -Bc 'print(1)'", RiskUnknown, "python3"},
+		{"python -u -c 'print(1)'", RiskUnknown, "python"},
+		{"python -c \"import os\"", RiskUnknown, "python"},
+		{"python3 <<'EOF'\nprint(1)\nEOF", RiskUnknown, "python3"},
+		{"node app.js", RiskSafe, ""},
+		{"node app.js -e prod", RiskSafe, ""},
+		{"node -r ./setup.js app.js", RiskSafe, ""},
+		{"node -e 'console.log(1)'", RiskUnknown, "node"},
+		{"node --eval 'console.log(1)'", RiskUnknown, "node"},
+		{"node --eval='console.log(1)'", RiskUnknown, "node"},
+		{"node -p '1+1'", RiskUnknown, "node"},
+		{"node --print '1+1'", RiskUnknown, "node"},
+		{"node --print='1+1'", RiskUnknown, "node"},
+		{"node -pe '1+1'", RiskUnknown, "node"},
+		{"node -ep '1+1'", RiskUnknown, "node"},
+		{"node <<'EOF'\nconsole.log(1)\nEOF", RiskUnknown, "node"},
+	}
+
+	for _, tc := range tests {
+		res := ClassifyShellCommandAST(tc.command)
+		if res.Risk != tc.want {
+			t.Fatalf("ClassifyShellCommandAST(%q).Risk = %v, want %v (reason=%s)", tc.command, res.Risk, tc.want, res.Reason)
+		}
+		if tc.wantExe != "" && res.Executable != tc.wantExe {
+			t.Fatalf("ClassifyShellCommandAST(%q).Executable = %q, want %q", tc.command, res.Executable, tc.wantExe)
+		}
+	}
+}

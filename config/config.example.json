@@ -265,7 +265,9 @@
       "approval_timeout_seconds": 60,
       "approval_always_scope": "command",
       "approval_always_ttl_minutes": 60,
-      "sandbox": "none"
+      "sandbox": "none",
+      "sandbox_ro_binds": [],
+      "sandbox_rw_binds": []
     },
     "skills": {
       "enabled": true,
