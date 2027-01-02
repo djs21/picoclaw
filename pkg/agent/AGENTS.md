@@ -49,6 +49,9 @@ Parent: `pkg/AGENTS.md`.
 - `instance.go` registers `grep_search` alongside `list_dir` when `list_dir` is
   enabled (sharing `readRestrict` and `allowReadPaths`), and calls
   `tools.PruneWorkspaceScratch(workspace)` at agent startup.
+- Final replies do not duplicate `message` output to the same target when it
+  was confirmed, queued, or partially sent. A total failure does not suppress
+  the final reply.
 - `parallel_tools.go` (`isReadOnlyTool`, `runReadOnlyBatch`,
   `prefetchLeadingReadOnlyTools`) executes leading contiguous read-only tool
   batches concurrently via `errgroup` in `pipeline_execute.go` (when no hooks

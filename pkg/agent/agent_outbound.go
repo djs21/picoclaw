@@ -70,7 +70,7 @@ func (al *AgentLoop) PublishResponseIfNeeded(ctx context.Context, channel, chatI
 	if defaultAgent != nil {
 		if tool, ok := defaultAgent.Tools.Get("message"); ok {
 			if mt, ok := tool.(*tools.MessageTool); ok {
-				alreadySentToSameChat = mt.HasSentTo(sessionKey, channel, chatID)
+				alreadySentToSameChat = mt.ShouldSuppressReplyTo(sessionKey, channel, chatID)
 			}
 		}
 	}
@@ -88,7 +88,7 @@ func (al *AgentLoop) PublishResponseIfNeeded(ctx context.Context, channel, chatI
 		}
 		logger.DebugCF(
 			"agent",
-			"Skipped outbound (message tool already sent to same chat)",
+			"Skipped duplicate outbound to message tool target",
 			map[string]any{"channel": channel, "chat_id": chatID},
 		)
 		return

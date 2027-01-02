@@ -2,6 +2,7 @@ package integrationtools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"mime"
 	"os"
@@ -18,6 +19,9 @@ import (
 	fstools "github.com/sipeed/picoclaw/pkg/tools/fs"
 )
 
+// ErrMessageQueued tells the tool a text send was enqueued rather than confirmed.
+var ErrMessageQueued = errors.New("message queued, delivery unconfirmed")
+
 type SendCallbackWithContext func(
 	ctx context.Context,
 	channel, chatID, content, replyToMessageID string,
@@ -32,8 +36,9 @@ type messageMediaArg struct {
 
 // sentTarget records the channel+chatID that the message tool sent to.
 type sentTarget struct {
-	Channel string
-	ChatID  string
+	Channel   string
+	ChatID    string
+	confirmed bool
 }
 
 type MessageTool struct {
@@ -161,17 +166,29 @@ func (t *MessageTool) ResetSentInRound(sessionKey string) {
 func (t *MessageTool) HasSentInRound(sessionKey string) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return len(t.sentTargets[sessionKey]) > 0
+	for _, target := range t.sentTargets[sessionKey] {
+		if target.confirmed {
+			return true
+		}
+	}
+	return false
 }
 
-// HasSentTo returns true if the message tool sent to the specific channel+chatID
-// during the current round. Used by PublishResponseIfNeeded to avoid suppressing
-// the final response when the message tool only sent to a different conversation.
+// HasSentTo reports confirmed delivery to the given target this round.
 func (t *MessageTool) HasSentTo(sessionKey, channel, chatID string) bool {
+	return t.hasTarget(sessionKey, channel, chatID, true)
+}
+
+// ShouldSuppressReplyTo avoids duplicating queued or partially delivered text.
+func (t *MessageTool) ShouldSuppressReplyTo(sessionKey, channel, chatID string) bool {
+	return t.hasTarget(sessionKey, channel, chatID, false)
+}
+
+func (t *MessageTool) hasTarget(sessionKey, channel, chatID string, confirmedOnly bool) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for _, st := range t.sentTargets[sessionKey] {
-		if st.Channel == channel && st.ChatID == chatID {
+		if st.Channel == channel && st.ChatID == chatID && (!confirmedOnly || st.confirmed) {
 			return true
 		}
 	}
@@ -230,7 +247,16 @@ func (t *MessageTool) Execute(ctx context.Context, args map[string]any) *ToolRes
 		return &ToolResult{ForLLM: err.Error(), IsError: true, Err: err}
 	}
 
-	if err := t.sendCallback(ctx, channel, chatID, content, replyToMessageID, parts); err != nil {
+	err = t.sendCallback(ctx, channel, chatID, content, replyToMessageID, parts)
+	queued := errors.Is(err, ErrMessageQueued)
+	var partial interface{ PartialDelivery() bool }
+	if err == nil || queued || (errors.As(err, &partial) && partial.PartialDelivery()) {
+		sessionKey := ToolSessionKey(ctx)
+		t.mu.Lock()
+		t.sentTargets[sessionKey] = append(t.sentTargets[sessionKey], sentTarget{Channel: channel, ChatID: chatID, confirmed: err == nil})
+		t.mu.Unlock()
+	}
+	if err != nil && !queued {
 		return &ToolResult{
 			ForLLM:  fmt.Sprintf("sending message: %v", err),
 			IsError: true,
@@ -238,13 +264,10 @@ func (t *MessageTool) Execute(ctx context.Context, args map[string]any) *ToolRes
 		}
 	}
 
-	sessionKey := ToolSessionKey(ctx)
-	t.mu.Lock()
-	t.sentTargets[sessionKey] = append(t.sentTargets[sessionKey], sentTarget{Channel: channel, ChatID: chatID})
-	t.mu.Unlock()
-
 	status := fmt.Sprintf("Message sent to %s:%s", channel, chatID)
-	if len(parts) > 0 {
+	if queued {
+		status = fmt.Sprintf("Message queued for %s:%s; delivery unconfirmed", channel, chatID)
+	} else if len(parts) > 0 {
 		status = fmt.Sprintf("Message with %d media attachment(s) sent to %s:%s", len(parts), channel, chatID)
 	}
 
