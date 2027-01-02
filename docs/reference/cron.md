@@ -110,7 +110,7 @@ If `tools.exec.enabled` is `false`:
 
 ### `allow_command`
 
-`tools.cron.allow_command` defaults to `true`.
+`tools.cron.allow_command` defaults to `false`.
 
 This is the authoritative policy switch for scheduled shell commands. When `allow_command` is `false`, adding or updating a non-empty command is rejected even if `command_confirm: true` is passed, and persisted command jobs are refused at execution time. Clearing an existing command with an empty string remains allowed.
 
@@ -130,9 +130,9 @@ Warning: `*` is potentially dangerous because any remote channel that can talk
 to PicoClaw can schedule shell commands. Use it only when every enabled remote
 channel and chat is trusted to request command execution.
 
-This setting only controls the remote-channel gate. It does not bypass `tools.cron.allow_command`, `command_confirm`, `tools.exec.enabled`, or the exec tool's command safety checks.
+This setting only controls the remote-channel gate. It does not bypass `tools.cron.allow_command`, `tools.exec.enabled`, or the exec tool's command safety checks.
 
-Example:
+Example (explicit opt-in to scheduled commands for an allowlisted Telegram chat):
 
 ```json
 {

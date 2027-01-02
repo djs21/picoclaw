@@ -103,20 +103,113 @@ func TestCronJobReportsNotificationStatus(t *testing.T) {
 			}
 		})
 		job := addTestCronJob(t, tool, "manual", "cli", "direct", "echo manual")
+		internalCtx := WithToolContext(context.Background(), "cli", "direct")
 
-		resQueued := tool.Execute(context.Background(), map[string]any{"action": "run", "job_id": job.ID})
+		resQueued := tool.Execute(internalCtx, map[string]any{"action": "run", "job_id": job.ID})
 		if resQueued.IsError || !strings.Contains(resQueued.ForLLM, "queued; delivery unconfirmed") {
 			t.Fatalf("queued manual run = %+v", resQueued)
 		}
 
 		tool.msgBus.Close()
-		resNotifyFail := tool.Execute(context.Background(), map[string]any{"action": "run", "job_id": job.ID})
+		resNotifyFail := tool.Execute(internalCtx, map[string]any{"action": "run", "job_id": job.ID})
 		if resNotifyFail.IsError ||
 			!strings.Contains(resNotifyFail.ForLLM, "execution ok") ||
 			!strings.Contains(resNotifyFail.ForLLM, "notification failed") {
 			t.Fatalf("notification-failed manual run = %+v", resNotifyFail)
 		}
 	})
+
+	t.Run("manual run enforces job access control", func(t *testing.T) {
+		cfg := config.DefaultConfig()
+		cfg.Tools.Cron.AllowCommand = true
+		cfg.Tools.Cron.CommandAllowedRemotes = []string{"telegram:chat-allow"}
+		tool := newTestCronToolWithConfig(t, cfg)
+		var runs int
+		tool.cronService.SetOnJobOutcome(func(job *cron.CronJob) cron.JobExecutionOutcome {
+			runs++
+			return cron.JobExecutionOutcome{NotificationStatus: cron.NotificationStatusQueued}
+		})
+
+		otherChatJob := addTestCronJob(t, tool, "other-reminder", "telegram", "chat-2", "")
+		cmdJob := addTestCronJob(t, tool, "own-cmd", "telegram", "chat-1", "echo hi")
+		allowedCmdJob := addTestCronJob(t, tool, "allowed-cmd", "telegram", "chat-allow", "echo ok")
+
+		ctxChat1 := WithToolContext(context.Background(), "telegram", "chat-1")
+		ctxAllowed := WithToolContext(context.Background(), "telegram", "chat-allow")
+
+		resMissingCtx := tool.Execute(context.Background(), map[string]any{"action": "run", "job_id": otherChatJob.ID})
+		if !resMissingCtx.IsError || !strings.Contains(resMissingCtx.ForLLM, "not accessible") {
+			t.Fatalf("expected missing session context run rejection, got %+v", resMissingCtx)
+		}
+
+		resOther := tool.Execute(ctxChat1, map[string]any{"action": "run", "job_id": otherChatJob.ID})
+		if !resOther.IsError || !strings.Contains(resOther.ForLLM, "not accessible") {
+			t.Fatalf("expected cross-chat run rejection, got %+v", resOther)
+		}
+
+		resNonAllowlistedCmd := tool.Execute(ctxChat1, map[string]any{"action": "run", "job_id": cmdJob.ID})
+		if !resNonAllowlistedCmd.IsError || !strings.Contains(resNonAllowlistedCmd.ForLLM, "not accessible") {
+			t.Fatalf("expected non-allowlisted command job run rejection, got %+v", resNonAllowlistedCmd)
+		}
+
+		if runs != 0 {
+			t.Fatalf("unauthorized run executed %d time(s)", runs)
+		}
+
+		resAllowed := tool.Execute(ctxAllowed, map[string]any{"action": "run", "job_id": allowedCmdJob.ID})
+		if resAllowed.IsError || runs != 1 {
+			t.Fatalf("expected allowlisted remote command run to succeed, got %+v (runs=%d)", resAllowed, runs)
+		}
+	})
+
+	t.Run("manual run failure includes notification status and redacted command detail", func(t *testing.T) {
+		cfg := config.DefaultConfig()
+		cfg.Tools.Cron.AllowCommand = true
+		tool := newTestCronToolWithConfig(t, cfg)
+		tool.cronService.SetOnJobOutcome(func(job *cron.CronJob) cron.JobExecutionOutcome {
+			got := tool.ExecuteJob(context.Background(), job)
+			return cron.JobExecutionOutcome{
+				ExecutionErr:       got.ExecutionErr,
+				NotificationStatus: got.NotificationStatus,
+				NotificationErr:    got.NotificationErr,
+			}
+		})
+		job := addTestCronJob(t, tool, "fail-cmd", "cli", "direct", "echo secret=sk-secret1234567890 >&2; false")
+		internalCtx := WithToolContext(context.Background(), "cli", "direct")
+
+		resQueued := tool.Execute(internalCtx, map[string]any{"action": "run", "job_id": job.ID})
+		if !resQueued.IsError ||
+			!strings.Contains(resQueued.ForLLM, "scheduled command failed") ||
+			!strings.Contains(resQueued.ForLLM, "[FILTERED]") ||
+			strings.Contains(resQueued.ForLLM, "sk-secret1234567890") ||
+			!strings.Contains(resQueued.ForLLM, "notification queued; delivery unconfirmed") {
+			t.Fatalf("failed manual run with open bus = %+v", resQueued)
+		}
+
+		tool.msgBus.Close()
+		resNotifyFail := tool.Execute(internalCtx, map[string]any{"action": "run", "job_id": job.ID})
+		if !resNotifyFail.IsError ||
+			!strings.Contains(resNotifyFail.ForLLM, "scheduled command failed") ||
+			!strings.Contains(resNotifyFail.ForLLM, "notification failed") {
+			t.Fatalf("failed manual run with closed bus = %+v", resNotifyFail)
+		}
+	})
+}
+
+func TestCronTool_ParametersDocumentsRunAction(t *testing.T) {
+	tool := newTestCronTool(t)
+	props, ok := tool.Parameters()["properties"].(map[string]any)
+	if !ok {
+		t.Fatal("Parameters() missing properties")
+	}
+	jobIDProp, ok := props["job_id"].(map[string]any)
+	if !ok {
+		t.Fatal("Parameters() missing job_id")
+	}
+	desc, _ := jobIDProp["description"].(string)
+	if !strings.Contains(desc, "run") {
+		t.Fatalf("job_id description %q should mention run", desc)
+	}
 }
 
 func TestCronJobReportsExecutionOutcome(t *testing.T) {

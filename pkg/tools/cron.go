@@ -105,7 +105,7 @@ func (t *CronTool) Parameters() map[string]any {
 			"action": map[string]any{
 				"type":        "string",
 				"enum":        []string{"add", "list", "get", "update", "remove", "enable", "disable", "run"},
-				"description": "Action to perform. Use 'get' before editing and 'update' to change existing jobs without losing their payload. Remote channels can only list/get/update jobs for the current channel/chat_id.",
+				"description": "Action to perform. Use 'get' before editing, 'update' to change existing jobs without losing their payload, and 'run' to trigger a job immediately. Remote channels can only list/get/update/remove/enable/disable/run jobs for the current channel/chat_id.",
 			},
 			"name": map[string]any{
 				"type":        "string",
@@ -137,7 +137,7 @@ func (t *CronTool) Parameters() map[string]any {
 			},
 			"job_id": map[string]any{
 				"type":        "string",
-				"description": "Job ID (for get/update/remove/enable/disable)",
+				"description": "Job ID (for get/update/remove/enable/disable/run)",
 			},
 		},
 		"required": []string{"action"},
@@ -167,28 +167,7 @@ func (t *CronTool) Execute(ctx context.Context, args map[string]any) *ToolResult
 	case "disable":
 		return t.enableJob(ctx, args, false)
 	case "run":
-		jobID, ok := args["job_id"].(string)
-		if !ok || jobID == "" {
-			return ErrorResult("job_id is required for run")
-		}
-		outcome, err := t.cronService.RunJobNowOutcome(jobID)
-		if err != nil {
-			return ErrorResult(err.Error())
-		}
-		switch {
-		case outcome.NotificationErr != nil:
-			return NewToolResult(fmt.Sprintf(
-				"Executed job %s (execution ok; notification failed: %s)",
-				jobID,
-				redact.Text(outcome.NotificationErr.Error()),
-			))
-		case outcome.NotificationStatus == cron.NotificationStatusQueued:
-			return NewToolResult(fmt.Sprintf("Executed job %s (notification queued; delivery unconfirmed)", jobID))
-		case outcome.NotificationStatus == cron.NotificationStatusSkipped:
-			return NewToolResult(fmt.Sprintf("Executed job %s (no notification sent)", jobID))
-		default:
-			return NewToolResult(fmt.Sprintf("Executed job %s", jobID))
-		}
+		return t.runJob(ctx, args)
 	default:
 		return ErrorResult(fmt.Sprintf("unknown action: %s", action))
 	}
@@ -619,6 +598,55 @@ func (t *CronTool) enableJob(ctx context.Context, args map[string]any, enable bo
 	return SilentResult(fmt.Sprintf("Cron job '%s' %s", updatedJob.Name, status))
 }
 
+func (t *CronTool) runJob(ctx context.Context, args map[string]any) *ToolResult {
+	jobID, errResult := requiredCronJobID(args, "run")
+	if errResult != nil {
+		return errResult
+	}
+
+	job, ok := t.cronService.GetJob(jobID)
+	if !ok {
+		return ErrorResult(fmt.Sprintf("Job %s not found", jobID))
+	}
+	if !t.canAccessJob(ctx, job) {
+		return ErrorResult(fmt.Sprintf("Job %s is not accessible from this channel", jobID))
+	}
+
+	outcome, err := t.cronService.RunJobNowOutcome(jobID)
+	if err != nil {
+		return ErrorResult(formatRunOutcome(jobID, outcome, err))
+	}
+	return NewToolResult(formatRunOutcome(jobID, outcome, nil))
+}
+
+func formatRunOutcome(jobID string, outcome cron.JobExecutionOutcome, execErr error) string {
+	var notif string
+	switch {
+	case outcome.NotificationErr != nil:
+		notif = fmt.Sprintf("notification failed: %s", redact.Text(outcome.NotificationErr.Error()))
+	case outcome.NotificationStatus == cron.NotificationStatusQueued:
+		notif = "notification queued; delivery unconfirmed"
+	case outcome.NotificationStatus == cron.NotificationStatusSkipped:
+		notif = "no notification sent"
+	}
+
+	if execErr != nil {
+		msg := fmt.Sprintf("Failed to execute job %s: %s", jobID, redact.Text(execErr.Error()))
+		if notif != "" {
+			return fmt.Sprintf("%s (%s)", msg, notif)
+		}
+		return msg
+	}
+
+	if outcome.NotificationErr != nil {
+		return fmt.Sprintf("Executed job %s (execution ok; %s)", jobID, notif)
+	}
+	if notif != "" {
+		return fmt.Sprintf("Executed job %s (%s)", jobID, notif)
+	}
+	return fmt.Sprintf("Executed job %s", jobID)
+}
+
 // ExecuteJob executes a cron job through the agent
 type CronJobOutcome struct {
 	ExecutionErr       error
@@ -692,8 +720,12 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) CronJobOut
 
 		notifStatus, pubErr := t.publishCronNotification(channel, chatID, output)
 		if result.IsError {
+			execErr := fmt.Errorf("scheduled command failed")
+			if detail := strings.TrimSpace(redact.Text(result.ForLLM)); detail != "" {
+				execErr = fmt.Errorf("scheduled command failed: %s", utils.Truncate(detail, 512))
+			}
 			return CronJobOutcome{
-				ExecutionErr:       fmt.Errorf("scheduled command failed"),
+				ExecutionErr:       execErr,
 				NotificationStatus: notifStatus,
 				NotificationErr:    pubErr,
 			}

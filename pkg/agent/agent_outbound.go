@@ -75,9 +75,8 @@ func (al *AgentLoop) PublishResponseOutcome(
 	}
 
 	alreadySentToSameChat := false
-	defaultAgent := al.GetRegistry().GetDefaultAgent()
-	if defaultAgent != nil {
-		if tool, ok := defaultAgent.Tools.Get("message"); ok {
+	if agent := al.agentForSession(sessionKey); agent != nil && agent.Tools != nil {
+		if tool, ok := agent.Tools.Get("message"); ok {
 			if mt, ok := tool.(*tools.MessageTool); ok {
 				alreadySentToSameChat = mt.HasSentTo(sessionKey, channel, chatID)
 			}
@@ -112,6 +111,9 @@ func (al *AgentLoop) PublishResponseOutcome(
 		msg.ContextUsage = computeContextUsage(al.agentForSession(sessionKey), sessionKey)
 	}
 	markFinalOutbound(&msg)
+	if al.bus == nil {
+		return "error", errors.New("outbound message bus is not configured")
+	}
 	if err := al.bus.PublishOutbound(ctx, msg); err != nil {
 		logger.WarnCF("agent", "Failed to publish outbound response",
 			map[string]any{

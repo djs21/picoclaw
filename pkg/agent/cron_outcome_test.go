@@ -90,4 +90,53 @@ func TestAgentLoop_PublishResponseOutcome(t *testing.T) {
 			t.Fatalf("got (%q, %v), want (error, ErrBusClosed)", status, err)
 		}
 	})
+
+	t.Run("nil bus error", func(t *testing.T) {
+		al, _ := newLoop(t, false)
+		al.bus = nil
+		status, err := al.PublishResponseOutcome(context.Background(), "telegram", "-1001", "sess-1", "hello")
+		if err == nil || status != "error" {
+			t.Fatalf("got (%q, %v), want (error, non-nil)", status, err)
+		}
+	})
+
+	t.Run("non-default agent skips duplicate reply", func(t *testing.T) {
+		cfg := config.DefaultConfig()
+		cfg.Agents.Defaults.Workspace = t.TempDir()
+		cfg.Agents.Defaults.ModelName = "test-model"
+		cfg.Agents.List = []config.AgentConfig{
+			{ID: "sales", Default: true},
+			{ID: "support"},
+		}
+		cfg.Tools.Message.Enabled = true
+		msgBus := bus.NewMessageBus()
+		al := NewAgentLoop(cfg, msgBus, &mockProvider{})
+		t.Cleanup(al.Close)
+
+		support, ok := al.registry.GetAgent("support")
+		if !ok {
+			t.Fatal("expected support agent")
+		}
+		rawTool, ok := support.Tools.Get("message")
+		if !ok {
+			t.Fatal("expected support message tool")
+		}
+		mt := rawTool.(*tools.MessageTool)
+		mt.SetSendCallback(func(context.Context, string, string, string, string, []bus.MediaPart) error {
+			return nil
+		})
+		sessKey := "agent:support:telegram:-1001"
+		res := mt.Execute(
+			tools.WithToolSessionContext(context.Background(), "support", sessKey, nil),
+			map[string]any{"channel": "telegram", "chat_id": "-1001", "content": "sent"},
+		)
+		if res == nil || res.IsError {
+			t.Fatalf("message tool failed: %+v", res)
+		}
+
+		status, err := al.PublishResponseOutcome(context.Background(), "telegram", "-1001", sessKey, "final")
+		if err != nil || status != "skipped" {
+			t.Fatalf("got (%q, %v), want (skipped, nil)", status, err)
+		}
+	})
 }
