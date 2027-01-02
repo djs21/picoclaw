@@ -2,6 +2,8 @@ package gateway
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -9,8 +11,10 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/agent"
 	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/cron"
+	"github.com/sipeed/picoclaw/pkg/media"
 	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
@@ -167,4 +171,261 @@ func TestSetupCronTool_SeparatesExecutionAndNotificationStatus(t *testing.T) {
 	if gotAgentFail.State.LastStatus != "ok" || gotAgentFail.State.LastNotificationStatus != cron.NotificationStatusError {
 		t.Fatalf("agentJob state with closed bus = %+v", gotAgentFail.State)
 	}
+}
+
+type gatewayMockChannel struct {
+	channels.BaseChannel
+	name   string
+	maxLen int
+	mu     sync.Mutex
+	sent   []string
+	sendFn func(ctx context.Context, msg bus.OutboundMessage, call int) error
+}
+
+func (c *gatewayMockChannel) Name() string          { return c.name }
+func (c *gatewayMockChannel) MaxMessageLength() int { return c.maxLen }
+func (c *gatewayMockChannel) Start(context.Context) error {
+	c.SetRunning(true)
+	return nil
+}
+func (c *gatewayMockChannel) Stop(context.Context) error {
+	c.SetRunning(false)
+	return nil
+}
+func (c *gatewayMockChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]string, error) {
+	c.mu.Lock()
+	call := len(c.sent) + 1
+	c.sent = append(c.sent, msg.Content)
+	c.mu.Unlock()
+	if c.sendFn != nil {
+		if err := c.sendFn(ctx, msg, call); err != nil {
+			return nil, err
+		}
+	}
+	return []string{"msg-1"}, nil
+}
+
+type cronMessageInteractionProvider struct {
+	mu       sync.Mutex
+	calls    int
+	channel  string
+	chatID   string
+	content  string
+	response string
+}
+
+func (p *cronMessageInteractionProvider) Chat(
+	_ context.Context,
+	_ []providers.Message,
+	_ []providers.ToolDefinition,
+	_ string,
+	_ map[string]any,
+) (*providers.LLMResponse, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.calls++
+	if p.calls == 1 {
+		return &providers.LLMResponse{
+			ToolCalls: []providers.ToolCall{{
+				ID:   "call-msg-1",
+				Type: "function",
+				Name: "message",
+				Arguments: map[string]any{
+					"channel": p.channel,
+					"chat_id": p.chatID,
+					"content": p.content,
+				},
+			}},
+		}, nil
+	}
+	return &providers.LLMResponse{Content: p.response}, nil
+}
+
+func (p *cronMessageInteractionProvider) GetDefaultModel() string { return "test-model" }
+
+func TestSetupCronTool_MessageToolInteractions(t *testing.T) {
+	t.Run("partial delivery suppresses duplicate resend and records notification error", func(t *testing.T) {
+		ws := t.TempDir()
+		cfg := config.DefaultConfig()
+		cfg.Agents.Defaults.Workspace = ws
+		cfg.Agents.Defaults.ModelName = "test-model"
+		cfg.Tools.Cron.Enabled = true
+		cfg.Tools.Message.Enabled = true
+
+		msgBus := bus.NewMessageBus()
+		provider := &cronMessageInteractionProvider{
+			channel:  "telegram",
+			chatID:   "-1001",
+			content:  "abcdefgh",
+			response: "partial failure summary",
+		}
+		al := agent.NewAgentLoop(cfg, msgBus, provider)
+		t.Cleanup(al.Close)
+
+		ch := &gatewayMockChannel{
+			name:   "telegram",
+			maxLen: 4,
+			sendFn: func(_ context.Context, _ bus.OutboundMessage, call int) error {
+				if call == 2 {
+					return channels.ErrSendFailed
+				}
+				return nil
+			},
+		}
+		cm, err := channels.NewManager(&config.Config{}, msgBus, media.NewFileMediaStore())
+		if err != nil {
+			t.Fatalf("NewManager: %v", err)
+		}
+		cm.RegisterChannel("telegram", ch)
+		if err := cm.StartAll(context.Background()); err != nil {
+			t.Fatalf("StartAll: %v", err)
+		}
+		t.Cleanup(func() { _ = cm.StopAll(context.Background()) })
+		al.SetChannelManager(cm)
+
+		cs, err := setupCronTool(al, msgBus, ws, true, 5*time.Second, cfg)
+		if err != nil {
+			t.Fatalf("setupCronTool: %v", err)
+		}
+		everyMS := int64(60_000)
+		job, err := cs.AddJob("PartialMsg", cron.CronSchedule{Kind: "every", EveryMS: &everyMS}, "send", "telegram", "-1001")
+		if err != nil {
+			t.Fatalf("AddJob: %v", err)
+		}
+
+		if err := cs.RunJobNow(job.ID); err != nil {
+			t.Fatalf("RunJobNow: %v", err)
+		}
+		got, _ := cs.GetJob(job.ID)
+		if got.State.LastStatus != "ok" {
+			t.Fatalf("LastStatus = %q, want ok", got.State.LastStatus)
+		}
+		if got.State.LastNotificationStatus != cron.NotificationStatusError ||
+			!strings.Contains(got.State.LastNotificationError, "partial text delivery") {
+			t.Fatalf("unexpected notification state after partial delivery: %+v", got.State)
+		}
+		select {
+		case extra := <-msgBus.OutboundChan():
+			t.Fatalf("unexpected duplicate outbound after partial delivery: %+v", extra)
+		case <-time.After(100 * time.Millisecond):
+		}
+	})
+
+	t.Run("bus-only queued message suppresses duplicate final reply", func(t *testing.T) {
+		ws := t.TempDir()
+		cfg := config.DefaultConfig()
+		cfg.Agents.Defaults.Workspace = ws
+		cfg.Agents.Defaults.ModelName = "test-model"
+		cfg.Tools.Cron.Enabled = true
+		cfg.Tools.Message.Enabled = true
+
+		msgBus := bus.NewMessageBus()
+		provider := &cronMessageInteractionProvider{
+			channel:  "telegram",
+			chatID:   "-1001",
+			content:  "queued via message",
+			response: "duplicate summary",
+		}
+		al := agent.NewAgentLoop(cfg, msgBus, provider)
+		t.Cleanup(al.Close)
+
+		cs, err := setupCronTool(al, msgBus, ws, true, 5*time.Second, cfg)
+		if err != nil {
+			t.Fatalf("setupCronTool: %v", err)
+		}
+		everyMS := int64(60_000)
+		job, err := cs.AddJob("QueuedMsg", cron.CronSchedule{Kind: "every", EveryMS: &everyMS}, "send", "telegram", "-1001")
+		if err != nil {
+			t.Fatalf("AddJob: %v", err)
+		}
+
+		if err := cs.RunJobNow(job.ID); err != nil {
+			t.Fatalf("RunJobNow: %v", err)
+		}
+		got, _ := cs.GetJob(job.ID)
+		if got.State.LastStatus != "ok" || got.State.LastNotificationStatus != cron.NotificationStatusSkipped {
+			t.Fatalf("unexpected state for queued message tool: %+v", got.State)
+		}
+		select {
+		case msg := <-msgBus.OutboundChan():
+			if msg.Content != "queued via message" {
+				t.Fatalf("outbound content = %q, want queued via message", msg.Content)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("expected queued outbound from message tool")
+		}
+		select {
+		case extra := <-msgBus.OutboundChan():
+			t.Fatalf("unexpected duplicate final outbound: %+v", extra)
+		case <-time.After(100 * time.Millisecond):
+		}
+	})
+
+	t.Run("total message failure queues fallback final reply", func(t *testing.T) {
+		ws := t.TempDir()
+		cfg := config.DefaultConfig()
+		cfg.Agents.Defaults.Workspace = ws
+		cfg.Agents.Defaults.ModelName = "test-model"
+		cfg.Tools.Cron.Enabled = true
+		cfg.Tools.Message.Enabled = true
+
+		msgBus := bus.NewMessageBus()
+		provider := &cronMessageInteractionProvider{
+			channel:  "pico",
+			chatID:   "pico:1",
+			content:  "hello",
+			response: "delivery failed fallback",
+		}
+		al := agent.NewAgentLoop(cfg, msgBus, provider)
+		t.Cleanup(al.Close)
+
+		ch := &gatewayMockChannel{
+			name: "pico",
+			sendFn: func(_ context.Context, _ bus.OutboundMessage, _ int) error {
+				return errors.Join(channels.ErrNoActiveConnections, channels.ErrSendFailed)
+			},
+		}
+		cm, err := channels.NewManager(&config.Config{}, msgBus, media.NewFileMediaStore())
+		if err != nil {
+			t.Fatalf("NewManager: %v", err)
+		}
+		cm.RegisterChannel("pico", ch)
+		if err := cm.StartAll(context.Background()); err != nil {
+			t.Fatalf("StartAll: %v", err)
+		}
+		t.Cleanup(func() { _ = cm.StopAll(context.Background()) })
+		al.SetChannelManager(cm)
+
+		cs, err := setupCronTool(al, msgBus, ws, true, 5*time.Second, cfg)
+		if err != nil {
+			t.Fatalf("setupCronTool: %v", err)
+		}
+		everyMS := int64(60_000)
+		job, err := cs.AddJob("FailMsg", cron.CronSchedule{Kind: "every", EveryMS: &everyMS}, "send", "pico", "pico:1")
+		if err != nil {
+			t.Fatalf("AddJob: %v", err)
+		}
+
+		if err := cs.RunJobNow(job.ID); err != nil {
+			t.Fatalf("RunJobNow: %v", err)
+		}
+		got, _ := cs.GetJob(job.ID)
+		if got.State.LastStatus != "ok" || got.State.LastNotificationStatus != cron.NotificationStatusQueued {
+			t.Fatalf("unexpected state after total message failure: %+v", got.State)
+		}
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			ch.mu.Lock()
+			gotSent := append([]string(nil), ch.sent...)
+			ch.mu.Unlock()
+			if slices.Contains(gotSent, "delivery failed fallback") {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		ch.mu.Lock()
+		gotSent := append([]string(nil), ch.sent...)
+		ch.mu.Unlock()
+		t.Fatalf("expected fallback outbound reply after total message failure, sent=%v", gotSent)
+	})
 }

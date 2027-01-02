@@ -159,8 +159,8 @@ Example (explicit opt-in to scheduled commands for an allowlisted Telegram chat)
 - `state.lastStatus` (`"ok"` or `"error"`) and `state.lastError` (redacted via `pkg/redact.Text`) reflect only whether the scheduled command or agent turn itself succeeded or failed (`"error"` for disabled exec, `allow_command` denial, failed command execution, or failed agent invocation).
 - `state.lastNotificationStatus` (`"queued"`, `"skipped"`, or `"error"`) and `state.lastNotificationError` (redacted) record outbound notification publishing separately:
   - `queued`: the output or error notice was accepted by the outbound bus; delivery to the destination chat channel happens asynchronously and is not confirmed.
-  - `skipped`: no outbound notification was queued (for example, an empty agent reply, a reply already handled via the `message` tool, or an agent failure before response publication).
-  - `error`: queuing the notification onto the outbound bus failed (`state.lastNotificationError` holds the redacted error).
+  - `skipped`: no outbound notification was queued (for example, an empty agent reply, a reply already confirmed or queued via the `message` tool, or an agent failure before response publication).
+  - `error`: queuing the notification onto the outbound bus failed, or a `message` tool call to the same target in that round suffered partial delivery (`state.lastNotificationError` holds the redacted error; no duplicate full resend is sent).
 
 Notification failures do not change `lastStatus` from `"ok"` to `"error"`, do not trigger notification or job retries, and do not modify the existing schedule:
 

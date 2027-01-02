@@ -83,13 +83,17 @@ func (al *AgentLoop) PublishResponseOutcome(
 	ctx context.Context,
 	channel, chatID, sessionKey, response string,
 ) (string, error) {
-	if response == "" {
-		return "skipped", nil
+	alreadySentToSameChat := false
+	var partialDeliveryErr error
+	if mt := al.messageToolForSession(sessionKey); mt != nil {
+		alreadySentToSameChat, partialDeliveryErr = mt.SuppressionOutcome(sessionKey, channel, chatID)
 	}
 
-	alreadySentToSameChat := false
-	if mt := al.messageToolForSession(sessionKey); mt != nil {
-		alreadySentToSameChat = mt.ShouldSuppressReplyTo(sessionKey, channel, chatID)
+	if response == "" {
+		if partialDeliveryErr != nil {
+			return "error", partialDeliveryErr
+		}
+		return "skipped", nil
 	}
 
 	if alreadySentToSameChat {
@@ -102,6 +106,18 @@ func (al *AgentLoop) PublishResponseOutcome(
 				nil,
 			)
 			dismissCancel()
+		}
+		if partialDeliveryErr != nil {
+			logger.WarnCF(
+				"agent",
+				"Suppressed duplicate outbound after partial message delivery",
+				map[string]any{
+					"channel": channel,
+					"chat_id": chatID,
+					"error":   partialDeliveryErr.Error(),
+				},
+			)
+			return "error", partialDeliveryErr
 		}
 		logger.DebugCF(
 			"agent",

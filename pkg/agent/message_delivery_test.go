@@ -44,6 +44,7 @@ func (c *deliveryTestChannel) Send(ctx context.Context, msg bus.OutboundMessage)
 type failMessageNoReplyProvider struct {
 	mu          sync.Mutex
 	calls       int
+	content     string
 	sawErrorMsg bool
 	done        chan struct{}
 }
@@ -59,6 +60,10 @@ func (p *failMessageNoReplyProvider) Chat(
 	defer p.mu.Unlock()
 	p.calls++
 	if p.calls == 1 {
+		content := p.content
+		if content == "" {
+			content = "hello"
+		}
 		return &providers.LLMResponse{
 			ToolCalls: []providers.ToolCall{{
 				ID:   "call-msg-fail",
@@ -67,7 +72,7 @@ func (p *failMessageNoReplyProvider) Chat(
 				Arguments: map[string]any{
 					"channel": "telegram",
 					"chat_id": "-100123",
-					"content": "hello",
+					"content": content,
 				},
 			}},
 		}, nil
@@ -349,6 +354,75 @@ func TestRun_PicoNoReplySuppressesOriginWhenMessageToolFails(t *testing.T) {
 	if !sawErr {
 		t.Fatal("expected provider turn to observe message delivery failure tool result")
 	}
+
+	t.Run("partial delivery under no_reply suppresses origin reply and avoids resend", func(t *testing.T) {
+		msgBus := bus.NewMessageBus()
+		p2 := &failMessageNoReplyProvider{content: "abcdefgh", done: make(chan struct{})}
+		al2 := NewAgentLoop(cfg, msgBus, p2)
+
+		var sentMu sync.Mutex
+		var sentChunks []string
+		ch2 := &deliveryTestChannel{
+			name:   "telegram",
+			maxLen: 4,
+			sendFn: func(_ context.Context, msg bus.OutboundMessage, call int) error {
+				sentMu.Lock()
+				sentChunks = append(sentChunks, msg.Content)
+				sentMu.Unlock()
+				if call == 2 {
+					return channels.ErrSendFailed
+				}
+				return nil
+			},
+		}
+		cm2 := newStartedTestChannelManager(t, msgBus, media.NewFileMediaStore(), "telegram", ch2)
+		al2.SetChannelManager(cm2)
+
+		ctx2, cancel2 := context.WithCancel(context.Background())
+		defer cancel2()
+		done2 := make(chan error, 1)
+		go func() { done2 <- al2.Run(ctx2) }()
+
+		if err := msgBus.PublishInbound(context.Background(), bus.InboundMessage{
+			Channel:  "pico",
+			SenderID: "pico-user",
+			ChatID:   "pico:caltree",
+			Context: bus.InboundContext{
+				Channel:  "pico",
+				ChatID:   "pico:caltree",
+				ChatType: "direct",
+				SenderID: "pico-user",
+				Raw:      map[string]string{"no_reply": "true"},
+			},
+			Content: "send partial",
+		}); err != nil {
+			t.Fatalf("PublishInbound() error = %v", err)
+		}
+
+		select {
+		case <-p2.done:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for partial no_reply turn")
+		}
+
+		select {
+		case outbound := <-msgBus.OutboundChan():
+			t.Fatalf("unexpected origin outbound when no_reply=true: %+v", outbound)
+		case <-time.After(200 * time.Millisecond):
+		}
+
+		cancel2()
+		if err := <-done2; err != nil {
+			t.Fatalf("Run() error = %v", err)
+		}
+
+		sentMu.Lock()
+		nSent := len(sentChunks)
+		sentMu.Unlock()
+		if nSent != 2 {
+			t.Fatalf("expected 2 chunk send attempts (1 confirmed + 1 failed) with no resend, got %d (%v)", nSent, sentChunks)
+		}
+	})
 }
 
 func TestMessageTool_MultiAgentSuppressionAndReset(t *testing.T) {

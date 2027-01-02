@@ -36,9 +36,10 @@ type messageMediaArg struct {
 
 // sentTarget records the channel+chatID that the message tool sent to.
 type sentTarget struct {
-	Channel   string
-	ChatID    string
-	confirmed bool
+	Channel    string
+	ChatID     string
+	confirmed  bool
+	partialErr error
 }
 
 type MessageTool struct {
@@ -181,7 +182,27 @@ func (t *MessageTool) HasSentTo(sessionKey, channel, chatID string) bool {
 
 // ShouldSuppressReplyTo avoids duplicating queued or partially delivered text.
 func (t *MessageTool) ShouldSuppressReplyTo(sessionKey, channel, chatID string) bool {
-	return t.hasTarget(sessionKey, channel, chatID, false)
+	suppress, _ := t.SuppressionOutcome(sessionKey, channel, chatID)
+	return suppress
+}
+
+// SuppressionOutcome reports whether the final reply to channel+chatID should be
+// suppressed and returns any partial-delivery error recorded for that target in
+// the current round.
+func (t *MessageTool) SuppressionOutcome(sessionKey, channel, chatID string) (bool, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var suppress bool
+	var partialErr error
+	for _, st := range t.sentTargets[sessionKey] {
+		if st.Channel == channel && st.ChatID == chatID {
+			suppress = true
+			if st.partialErr != nil {
+				partialErr = st.partialErr
+			}
+		}
+	}
+	return suppress, partialErr
 }
 
 func (t *MessageTool) hasTarget(sessionKey, channel, chatID string, confirmedOnly bool) bool {
@@ -250,10 +271,20 @@ func (t *MessageTool) Execute(ctx context.Context, args map[string]any) *ToolRes
 	err = t.sendCallback(ctx, channel, chatID, content, replyToMessageID, parts)
 	queued := errors.Is(err, ErrMessageQueued)
 	var partial interface{ PartialDelivery() bool }
-	if err == nil || queued || (errors.As(err, &partial) && partial.PartialDelivery()) {
+	isPartial := errors.As(err, &partial) && partial.PartialDelivery()
+	if err == nil || queued || isPartial {
 		sessionKey := ToolSessionKey(ctx)
+		var recordedPartial error
+		if isPartial {
+			recordedPartial = err
+		}
 		t.mu.Lock()
-		t.sentTargets[sessionKey] = append(t.sentTargets[sessionKey], sentTarget{Channel: channel, ChatID: chatID, confirmed: err == nil})
+		t.sentTargets[sessionKey] = append(t.sentTargets[sessionKey], sentTarget{
+			Channel:    channel,
+			ChatID:     chatID,
+			confirmed:  err == nil,
+			partialErr: recordedPartial,
+		})
 		t.mu.Unlock()
 	}
 	if err != nil && !queued {

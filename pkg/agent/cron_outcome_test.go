@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -139,4 +140,41 @@ func TestAgentLoop_PublishResponseOutcome(t *testing.T) {
 			t.Fatalf("got (%q, %v), want (skipped, nil)", status, err)
 		}
 	})
+
+	t.Run("partial message delivery suppresses reply and surfaces notification error", func(t *testing.T) {
+		for _, resp := range []string{"summary after partial failure", ""} {
+			al, msgBus := newLoop(t, true)
+			cm := &recordingChannelManager{}
+			al.channelManager = cm
+			mt, ok := al.registry.GetDefaultAgent().Tools.Get("message")
+			if !ok {
+				t.Fatal("expected message tool")
+			}
+			msgTool := mt.(*tools.MessageTool)
+			msgTool.SetSendCallback(func(context.Context, string, string, string, string, []bus.MediaPart) error {
+				return partialOutcomeErr{errors.New("partial text delivery: 1 of 2 chunks confirmed")}
+			})
+			res := msgTool.Execute(
+				tools.WithToolSessionContext(context.Background(), "main", "sess-partial", nil),
+				map[string]any{"channel": "telegram", "chat_id": "-1001", "content": "abcdefgh"},
+			)
+			if res == nil || !res.IsError {
+				t.Fatalf("expected error tool result, got %+v", res)
+			}
+
+			status, err := al.PublishResponseOutcome(context.Background(), "telegram", "-1001", "sess-partial", resp)
+			if status != "error" || err == nil || !strings.Contains(err.Error(), "partial text delivery") {
+				t.Fatalf("resp=%q: got (%q, %v), want (error, partial text delivery)", resp, status, err)
+			}
+			select {
+			case extra := <-msgBus.OutboundChan():
+				t.Fatalf("unexpected duplicate outbound after partial delivery: %+v", extra)
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+	})
 }
+
+type partialOutcomeErr struct{ error }
+
+func (partialOutcomeErr) PartialDelivery() bool { return true }

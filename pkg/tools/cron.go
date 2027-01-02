@@ -760,10 +760,6 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) CronJobOut
 		}
 	}
 
-	if response == "" {
-		return CronJobOutcome{NotificationStatus: cron.NotificationStatusSkipped}
-	}
-
 	if publisher, ok := t.executor.(ResponseOutcomePublisher); ok {
 		notifStatus, pubErr := publisher.PublishResponseOutcome(ctx, channel, chatID, sessionKey, response)
 		if notifStatus == "" && pubErr != nil {
@@ -773,6 +769,10 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) CronJobOut
 			NotificationStatus: notifStatus,
 			NotificationErr:    pubErr,
 		}
+	}
+
+	if response == "" {
+		return CronJobOutcome{NotificationStatus: cron.NotificationStatusSkipped}
 	}
 
 	t.executor.PublishResponseIfNeeded(ctx, channel, chatID, sessionKey, response)
