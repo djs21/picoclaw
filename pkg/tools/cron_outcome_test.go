@@ -2,7 +2,10 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -141,5 +144,79 @@ func TestCronJobReportsExecutionOutcome(t *testing.T) {
 				t.Fatalf("execution error = %v, want failure %v", outcome.ExecutionErr, tc.wantErr)
 			}
 		})
+	}
+}
+
+func TestCronTool_StatusConsumersHandleNotificationFailureAndLegacyStore(t *testing.T) {
+	storePath := filepath.Join(t.TempDir(), "jobs.json")
+	storeJSON := `{
+  "version": 1,
+  "jobs": [
+    {
+      "id": "legacy-job",
+      "name": "Legacy",
+      "enabled": true,
+      "schedule": {"kind": "every", "everyMs": 60000},
+      "payload": {"kind": "agent_turn", "message": "ping", "channel": "telegram", "to": "chat-1"},
+      "state": {"nextRunAtMs": 1900000000000, "lastRunAtMs": 1700000000000, "lastStatus": "ok"}
+    },
+    {
+      "id": "notify-err-job",
+      "name": "NotifyFailed",
+      "enabled": true,
+      "schedule": {"kind": "every", "everyMs": 60000},
+      "payload": {"kind": "agent_turn", "message": "ping2", "channel": "telegram", "to": "chat-1"},
+      "state": {
+        "nextRunAtMs": 1900000060000,
+        "lastRunAtMs": 1700000000000,
+        "lastStatus": "ok",
+        "lastNotificationStatus": "error",
+        "lastNotificationError": "message bus closed"
+      }
+    }
+  ]
+}`
+	if err := os.WriteFile(storePath, []byte(storeJSON), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	cs := cron.NewCronService(storePath, nil)
+	tool, err := NewCronTool(cs, nil, bus.NewMessageBus(), t.TempDir(), true, 0, config.DefaultConfig())
+	if err != nil {
+		t.Fatalf("NewCronTool: %v", err)
+	}
+
+	ctx := WithToolContext(context.Background(), "telegram", "chat-1")
+	listRes := tool.Execute(ctx, map[string]any{"action": "list"})
+	if listRes.IsError || !strings.Contains(listRes.ForLLM, "legacy-job") || !strings.Contains(listRes.ForLLM, "notify-err-job") {
+		t.Fatalf("list failed: %+v", listRes)
+	}
+
+	getRes := tool.Execute(ctx, map[string]any{"action": "get", "job_id": "notify-err-job"})
+	if getRes.IsError {
+		t.Fatalf("get failed: %+v", getRes)
+	}
+	var got cron.CronJob
+	if err := json.Unmarshal([]byte(getRes.ForLLM), &got); err != nil {
+		t.Fatalf("unmarshal get JSON: %v", err)
+	}
+	if got.State.LastStatus != "ok" ||
+		got.State.LastNotificationStatus != cron.NotificationStatusError ||
+		got.State.LastNotificationError != "message bus closed" ||
+		got.State.NextRunAtMS == nil || *got.State.NextRunAtMS != 1900000060000 {
+		t.Fatalf("unexpected get job state: %+v", got.State)
+	}
+
+	updRes := tool.Execute(ctx, map[string]any{"action": "update", "job_id": "notify-err-job", "message": "ping2-updated"})
+	if updRes.IsError {
+		t.Fatalf("update failed: %+v", updRes)
+	}
+	updated, ok := cs.GetJob("notify-err-job")
+	if !ok {
+		t.Fatal("updated job missing")
+	}
+	if updated.State.LastStatus != "ok" ||
+		updated.State.LastNotificationStatus != cron.NotificationStatusError ||
+		updated.State.NextRunAtMS == nil || *updated.State.NextRunAtMS != 1900000060000 {
+		t.Fatalf("update altered status or schedule: %+v", updated.State)
 	}
 }

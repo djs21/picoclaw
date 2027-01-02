@@ -49,6 +49,9 @@ Parent: `pkg/AGENTS.md`.
 - `instance.go` registers `grep_search` alongside `list_dir` when `list_dir` is
   enabled (sharing `readRestrict` and `allowReadPaths`), and calls
   `tools.PruneWorkspaceScratch(workspace)` at agent startup.
+- `AgentLoop.PublishResponseOutcome` (`agent_outbound.go`) reports whether a final
+  outbound reply was `"queued"`, `"skipped"` (empty or already sent), or `"error"` when
+  publishing onto `MessageBus`, while `PublishResponseIfNeeded` preserves the void wrapper.
 - `parallel_tools.go` (`isReadOnlyTool`, `runReadOnlyBatch`,
   `prefetchLeadingReadOnlyTools`) executes leading contiguous read-only tool
   batches concurrently via `errgroup` in `pipeline_execute.go` (when no hooks

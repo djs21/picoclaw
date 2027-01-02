@@ -33,6 +33,11 @@ tool-removal procedure (reference commit `d3ba5737`, i2c/spi/serial prune).
 - `pkg/usage` provides an append-only JSONL token/cost ledger (`<stateDir>/usage.jsonl`,
   mode `0600`) with reasoning tokens counted as output, resilient malformed-line skipping,
   per-session (`SummarizeSession`) and window (`SummarizeWindow`) aggregation.
+- `pkg/cron` (`service.go`) separates job execution outcomes (`lastStatus`, redacted `lastError`)
+  from outbound notification outcomes via additive optional `CronJobState` fields
+  (`lastNotificationStatus`: `"queued"` / `"skipped"` / `"error"`, redacted `lastNotificationError`),
+  exposes `SetOnJobOutcome` alongside `SetOnJob`, and preserves existing schedules on both
+  due-time runs and manual `RunJobNow` / `RunJobNowOutcome` runs without retrying failed notifications.
 - Single Go module (`go.mod` at repo root). Plain `go build ./...` fails without
   `-tags stdjson`.
 - Removing a tool is cross-cutting: tool package, registration, config fields

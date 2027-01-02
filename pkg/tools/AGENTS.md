@@ -112,6 +112,11 @@ Parent: `pkg/AGENTS.md`.
   tool registered alongside `list_dir` in `pkg/agent/instance.go` (shares
   `readRestrict` and `allowReadPaths`).
 - `tools.cron.allow_command` defaults to `false` in `pkg/config/defaults.go`.
+- `CronTool.ExecuteJob` (`pkg/tools/cron.go`) returns `CronJobOutcome` separating
+  `ExecutionErr` from `NotificationStatus` (`"queued"`, `"skipped"`, `"error"`) and
+  `NotificationErr` (via `msgBus.PublishOutbound` or `ResponseOutcomePublisher`), and
+  `action: "run"` reports execution and notification status without treating queued
+  outbound messages as confirmed channel delivery.
 
 ## Work Guidance
 

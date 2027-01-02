@@ -35,6 +35,7 @@ The agent-facing `cron` tool supports these actions:
 - `get`: fetch one accessible persisted job by `job_id`, including its saved payload.
 - `update`: partially update one accessible job by `job_id`; omitted fields are preserved.
 - `remove`, `enable`, `disable`: existing management actions.
+- `run`: trigger a job immediately without altering its schedule, reporting execution outcome and whether notification was queued (`delivery unconfirmed`), skipped, or failed to queue.
 
 When rescheduling an existing task, use `list -> get -> update`. Do not use
 `remove -> add` just to change the schedule, because recreating a job can drop
@@ -150,6 +151,24 @@ Example:
   }
 }
 ```
+
+## Execution Status and Notification Reporting
+
+`CronService` separates job execution status from outbound notification publishing in `state`:
+
+- `state.lastStatus` (`"ok"` or `"error"`) and `state.lastError` (redacted via `pkg/redact.Text`) reflect only whether the scheduled command or agent turn itself succeeded or failed (`"error"` for disabled exec, `allow_command` denial, failed command execution, or failed agent invocation).
+- `state.lastNotificationStatus` (`"queued"`, `"skipped"`, or `"error"`) and `state.lastNotificationError` (redacted) record outbound notification publishing separately:
+  - `queued`: the output or error notice was accepted by the outbound bus; delivery to the destination chat channel happens asynchronously and is not confirmed.
+  - `skipped`: no outbound notification was queued (for example, an empty agent reply, a reply already handled via the `message` tool, or an agent failure before response publication).
+  - `error`: queuing the notification onto the outbound bus failed (`state.lastNotificationError` holds the redacted error).
+
+Notification failures do not change `lastStatus` from `"ok"` to `"error"`, do not trigger notification or job retries, and do not modify the existing schedule:
+
+- one-time `at` jobs still complete (deleted when `deleteAfterRun` is `true`, otherwise disabled with `nextRunAtMs` cleared);
+- recurring `every` and `cron` jobs compute their next scheduled `nextRunAtMs` normally;
+- manual `action: "run"` invocations (`RunJobNow` / `RunJobNowOutcome`) persist `lastRunAtMs`, execution status, and notification status while leaving `nextRunAtMs`, `enabled`, and `deleteAfterRun` unchanged.
+
+`lastNotificationStatus` and `lastNotificationError` are optional (`omitempty`) additive fields, so existing `cron/jobs.json` files without them continue to load and update without migration.
 
 ## Persistence and Location
 
