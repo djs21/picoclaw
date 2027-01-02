@@ -13,6 +13,7 @@ import (
 	"github.com/adhocore/gronx"
 
 	"github.com/sipeed/picoclaw/pkg/fileutil"
+	"github.com/sipeed/picoclaw/pkg/redact"
 )
 
 type CronSchedule struct {
@@ -31,11 +32,19 @@ type CronPayload struct {
 	To      string `json:"to,omitempty"`
 }
 
+const (
+	NotificationStatusQueued  = "queued"
+	NotificationStatusSkipped = "skipped"
+	NotificationStatusError   = "error"
+)
+
 type CronJobState struct {
-	NextRunAtMS *int64 `json:"nextRunAtMs,omitempty"`
-	LastRunAtMS *int64 `json:"lastRunAtMs,omitempty"`
-	LastStatus  string `json:"lastStatus,omitempty"`
-	LastError   string `json:"lastError,omitempty"`
+	NextRunAtMS            *int64 `json:"nextRunAtMs,omitempty"`
+	LastRunAtMS            *int64 `json:"lastRunAtMs,omitempty"`
+	LastStatus             string `json:"lastStatus,omitempty"`
+	LastError              string `json:"lastError,omitempty"`
+	LastNotificationStatus string `json:"lastNotificationStatus,omitempty"`
+	LastNotificationError  string `json:"lastNotificationError,omitempty"`
 }
 
 type CronJob struct {
@@ -55,12 +64,20 @@ type CronStore struct {
 	Jobs    []CronJob `json:"jobs"`
 }
 
+type JobExecutionOutcome struct {
+	ExecutionErr       error
+	NotificationStatus string
+	NotificationErr    error
+}
+
 type JobHandler func(job *CronJob) (string, error)
+type OutcomeJobHandler func(job *CronJob) JobExecutionOutcome
 
 type CronService struct {
 	storePath       string
 	store           *CronStore
 	onJob           JobHandler
+	onJobOutcome    OutcomeJobHandler
 	mu              sync.RWMutex
 	running         bool
 	runningJobs     map[string]struct{}
@@ -221,28 +238,37 @@ func (cs *CronService) checkJobs() {
 // RunJobNow executes an existing job immediately without altering its schedule.
 // It rejects overlapping execution if the same job ID is already running.
 func (cs *CronService) RunJobNow(jobID string) error {
+	_, err := cs.RunJobNowOutcome(jobID)
+	return err
+}
+
+// RunJobNowOutcome executes an existing job immediately without altering its
+// schedule, records run and notification state, and returns the execution and
+// notification outcome.
+func (cs *CronService) RunJobNowOutcome(jobID string) (JobExecutionOutcome, error) {
+	startTime := time.Now().UnixMilli()
+
 	cs.mu.Lock()
 	var callbackJob *CronJob
 	for i := range cs.store.Jobs {
 		if cs.store.Jobs[i].ID == jobID {
-			jobCopy := cs.store.Jobs[i]
+			jobCopy := cloneCronJob(cs.store.Jobs[i])
 			callbackJob = &jobCopy
 			break
 		}
 	}
 	if callbackJob == nil {
 		cs.mu.Unlock()
-		return fmt.Errorf("cron job %q not found", jobID)
+		return JobExecutionOutcome{}, fmt.Errorf("cron job %q not found", jobID)
 	}
 	if cs.runningJobs == nil {
 		cs.runningJobs = make(map[string]struct{})
 	}
 	if _, active := cs.runningJobs[jobID]; active {
 		cs.mu.Unlock()
-		return fmt.Errorf("cron job %q is already running", jobID)
+		return JobExecutionOutcome{}, fmt.Errorf("cron job %q is already running", jobID)
 	}
 	cs.runningJobs[jobID] = struct{}{}
-	handler := cs.onJob
 	cs.mu.Unlock()
 
 	defer func() {
@@ -251,11 +277,20 @@ func (cs *CronService) RunJobNow(jobID string) error {
 		cs.mu.Unlock()
 	}()
 
-	if handler != nil {
-		_, err := handler(callbackJob)
-		return err
+	outcome := cs.invokeJobHandler(callbackJob)
+
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	for i := range cs.store.Jobs {
+		if cs.store.Jobs[i].ID == jobID {
+			applyExecutionOutcome(&cs.store.Jobs[i], startTime, outcome)
+			if saveErr := cs.saveStoreUnsafe(); saveErr != nil {
+				log.Printf("[cron] failed to save store: %v", saveErr)
+			}
+			break
+		}
 	}
-	return nil
+	return outcome, outcome.ExecutionErr
 }
 
 // ReloadIfChanged reloads storePath atomically if its modification time changed.
@@ -336,10 +371,7 @@ func (cs *CronService) executeJobByID(jobID string) {
 	log.Printf("[cron] ▶ executing job '%s' (id: %s, schedule: %s, channel: %s)",
 		callbackJob.Name, jobID, callbackJob.Schedule.Kind, callbackJob.Payload.Channel)
 
-	var err error
-	if cs.onJob != nil {
-		_, err = cs.onJob(callbackJob)
-	}
+	outcome := cs.invokeJobHandler(callbackJob)
 
 	execDuration := time.Now().UnixMilli() - startTime
 
@@ -359,16 +391,13 @@ func (cs *CronService) executeJobByID(jobID string) {
 		return
 	}
 
-	job.State.LastRunAtMS = &startTime
-	job.UpdatedAtMS = time.Now().UnixMilli()
-
-	if err != nil {
-		job.State.LastStatus = "error"
-		job.State.LastError = err.Error()
-		log.Printf("[cron] ✗ job '%s' failed after %dms: %v", job.Name, execDuration, err)
-	} else {
-		job.State.LastStatus = "ok"
-		job.State.LastError = ""
+	applyExecutionOutcome(job, startTime, outcome)
+	if outcome.ExecutionErr != nil {
+		log.Printf("[cron] ✗ job '%s' failed after %dms: %s", job.Name, execDuration, job.State.LastError)
+	}
+	if outcome.NotificationErr != nil {
+		log.Printf("[cron] ⚠ job '%s' notification failed (%s): %s",
+			job.Name, job.State.LastNotificationStatus, job.State.LastNotificationError)
 	}
 
 	// Compute next run time
@@ -392,12 +421,53 @@ func (cs *CronService) executeJobByID(jobID string) {
 		}
 	}
 
-	if err == nil {
+	if outcome.ExecutionErr == nil {
 		log.Printf("[cron] ✓ job '%s' completed in %dms, next run: %s", job.Name, execDuration, nextRunStr)
 	}
 
 	if err := cs.saveStoreUnsafe(); err != nil {
 		log.Printf("[cron] failed to save store: %v", err)
+	}
+}
+
+func (cs *CronService) invokeJobHandler(job *CronJob) JobExecutionOutcome {
+	cs.mu.RLock()
+	outcomeHandler := cs.onJobOutcome
+	handler := cs.onJob
+	cs.mu.RUnlock()
+
+	if outcomeHandler != nil {
+		return outcomeHandler(job)
+	}
+	if handler != nil {
+		_, err := handler(job)
+		return JobExecutionOutcome{ExecutionErr: err}
+	}
+	return JobExecutionOutcome{}
+}
+
+func applyExecutionOutcome(job *CronJob, startTime int64, outcome JobExecutionOutcome) {
+	job.State.LastRunAtMS = &startTime
+	job.UpdatedAtMS = time.Now().UnixMilli()
+
+	if outcome.ExecutionErr != nil {
+		job.State.LastStatus = "error"
+		job.State.LastError = redact.Text(outcome.ExecutionErr.Error())
+	} else {
+		job.State.LastStatus = "ok"
+		job.State.LastError = ""
+	}
+
+	switch {
+	case outcome.NotificationErr != nil:
+		job.State.LastNotificationStatus = NotificationStatusError
+		job.State.LastNotificationError = redact.Text(outcome.NotificationErr.Error())
+	case outcome.NotificationStatus != "":
+		job.State.LastNotificationStatus = outcome.NotificationStatus
+		job.State.LastNotificationError = ""
+	default:
+		job.State.LastNotificationStatus = ""
+		job.State.LastNotificationError = ""
 	}
 }
 
@@ -476,6 +546,14 @@ func (cs *CronService) SetOnJob(handler JobHandler) {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	cs.onJob = handler
+	cs.onJobOutcome = nil
+}
+
+func (cs *CronService) SetOnJobOutcome(handler OutcomeJobHandler) {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	cs.onJobOutcome = handler
+	cs.onJob = nil
 }
 
 func (cs *CronService) loadStore() error {

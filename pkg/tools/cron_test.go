@@ -17,6 +17,7 @@ import (
 type stubJobExecutor struct {
 	response        string
 	err             error
+	publishErr      error
 	alreadySent     bool // simulate message tool having already sent in this round
 	lastPrompt      string
 	lastKey         string
@@ -40,16 +41,27 @@ func (s *stubJobExecutor) ProcessDirectWithChannel(
 }
 
 func (s *stubJobExecutor) PublishResponseIfNeeded(
-	_ context.Context,
+	ctx context.Context,
 	channel, chatID, sessionKey, response string,
 ) {
-	if s.alreadySent {
-		return
+	_, _ = s.PublishResponseOutcome(ctx, channel, chatID, sessionKey, response)
+}
+
+func (s *stubJobExecutor) PublishResponseOutcome(
+	_ context.Context,
+	channel, chatID, sessionKey, response string,
+) (string, error) {
+	if response == "" || s.alreadySent {
+		return cron.NotificationStatusSkipped, nil
+	}
+	if s.publishErr != nil {
+		return cron.NotificationStatusError, s.publishErr
 	}
 	s.publishedResp = response
 	s.publishedChan = channel
 	s.publishedChatID = chatID
 	s.publishedKey = sessionKey
+	return cron.NotificationStatusQueued, nil
 }
 
 func newTestCronToolWithExecutorAndConfig(t *testing.T, executor JobExecutor, cfg *config.Config) *CronTool {

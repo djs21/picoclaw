@@ -25,6 +25,12 @@ type JobExecutor interface {
 	PublishResponseIfNeeded(ctx context.Context, channel, chatID, sessionKey, response string)
 }
 
+// ResponseOutcomePublisher optionally reports whether PublishResponseIfNeeded
+// queued, skipped, or failed to enqueue an outbound notification.
+type ResponseOutcomePublisher interface {
+	PublishResponseOutcome(ctx context.Context, channel, chatID, sessionKey, response string) (string, error)
+}
+
 // CronTool provides scheduling capabilities for the agent
 type CronTool struct {
 	cronService           *cron.CronService
@@ -165,10 +171,24 @@ func (t *CronTool) Execute(ctx context.Context, args map[string]any) *ToolResult
 		if !ok || jobID == "" {
 			return ErrorResult("job_id is required for run")
 		}
-		if err := t.cronService.RunJobNow(jobID); err != nil {
+		outcome, err := t.cronService.RunJobNowOutcome(jobID)
+		if err != nil {
 			return ErrorResult(err.Error())
 		}
-		return NewToolResult(fmt.Sprintf("Executed job %s", jobID))
+		switch {
+		case outcome.NotificationErr != nil:
+			return NewToolResult(fmt.Sprintf(
+				"Executed job %s (execution ok; notification failed: %s)",
+				jobID,
+				redact.Text(outcome.NotificationErr.Error()),
+			))
+		case outcome.NotificationStatus == cron.NotificationStatusQueued:
+			return NewToolResult(fmt.Sprintf("Executed job %s (notification queued; delivery unconfirmed)", jobID))
+		case outcome.NotificationStatus == cron.NotificationStatusSkipped:
+			return NewToolResult(fmt.Sprintf("Executed job %s (no notification sent)", jobID))
+		default:
+			return NewToolResult(fmt.Sprintf("Executed job %s", jobID))
+		}
 	default:
 		return ErrorResult(fmt.Sprintf("unknown action: %s", action))
 	}
@@ -601,7 +621,24 @@ func (t *CronTool) enableJob(ctx context.Context, args map[string]any, enable bo
 
 // ExecuteJob executes a cron job through the agent
 type CronJobOutcome struct {
-	ExecutionErr error
+	ExecutionErr       error
+	NotificationStatus string
+	NotificationErr    error
+}
+
+func (t *CronTool) publishCronNotification(channel, chatID, content string) (string, error) {
+	if t.msgBus == nil {
+		return cron.NotificationStatusError, fmt.Errorf("outbound message bus is not configured")
+	}
+	pubCtx, pubCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer pubCancel()
+	if err := t.msgBus.PublishOutbound(pubCtx, bus.OutboundMessage{
+		Context: bus.NewOutboundContext(channel, chatID, ""),
+		Content: content,
+	}); err != nil {
+		return cron.NotificationStatusError, err
+	}
+	return cron.NotificationStatusQueued, nil
 }
 
 func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) CronJobOutcome {
@@ -621,23 +658,21 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) CronJobOut
 	if job.Payload.Command != "" {
 		if !t.execEnabled || t.execTool == nil {
 			output := "Error executing scheduled command: command execution is disabled"
-			pubCtx, pubCancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer pubCancel()
-			t.msgBus.PublishOutbound(pubCtx, bus.OutboundMessage{
-				Context: bus.NewOutboundContext(channel, chatID, ""),
-				Content: output,
-			})
-			return CronJobOutcome{ExecutionErr: fmt.Errorf("scheduled command execution is disabled")}
+			notifStatus, pubErr := t.publishCronNotification(channel, chatID, output)
+			return CronJobOutcome{
+				ExecutionErr:       fmt.Errorf("scheduled command execution is disabled"),
+				NotificationStatus: notifStatus,
+				NotificationErr:    pubErr,
+			}
 		}
 		if !t.allowCommand {
 			output := "Error executing scheduled command: disabled by tools.cron.allow_command"
-			pubCtx, pubCancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer pubCancel()
-			t.msgBus.PublishOutbound(pubCtx, bus.OutboundMessage{
-				Context: bus.NewOutboundContext(channel, chatID, ""),
-				Content: output,
-			})
-			return CronJobOutcome{ExecutionErr: fmt.Errorf("scheduled command disabled by tools.cron.allow_command")}
+			notifStatus, pubErr := t.publishCronNotification(channel, chatID, output)
+			return CronJobOutcome{
+				ExecutionErr:       fmt.Errorf("scheduled command disabled by tools.cron.allow_command"),
+				NotificationStatus: notifStatus,
+				NotificationErr:    pubErr,
+			}
 		}
 
 		args := map[string]any{
@@ -655,16 +690,25 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) CronJobOut
 			output = fmt.Sprintf("Scheduled command '%s' executed:\n%s", job.Payload.Command, result.ForLLM)
 		}
 
-		pubCtx, pubCancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer pubCancel()
-		t.msgBus.PublishOutbound(pubCtx, bus.OutboundMessage{
-			Context: bus.NewOutboundContext(channel, chatID, ""),
-			Content: output,
-		})
+		notifStatus, pubErr := t.publishCronNotification(channel, chatID, output)
 		if result.IsError {
-			return CronJobOutcome{ExecutionErr: fmt.Errorf("scheduled command failed")}
+			return CronJobOutcome{
+				ExecutionErr:       fmt.Errorf("scheduled command failed"),
+				NotificationStatus: notifStatus,
+				NotificationErr:    pubErr,
+			}
 		}
-		return CronJobOutcome{}
+		return CronJobOutcome{
+			NotificationStatus: notifStatus,
+			NotificationErr:    pubErr,
+		}
+	}
+
+	if t.executor == nil {
+		return CronJobOutcome{
+			ExecutionErr:       fmt.Errorf("scheduled agent executor is not configured"),
+			NotificationStatus: cron.NotificationStatusSkipped,
+		}
 	}
 
 	sessionKey := fmt.Sprintf("agent:cron-%s-%s", job.ID, uuid.New().String())
@@ -678,11 +722,27 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) CronJobOut
 		chatID,
 	)
 	if err != nil {
-		return CronJobOutcome{ExecutionErr: fmt.Errorf("scheduled agent failed: %s", redact.Text(err.Error()))}
+		return CronJobOutcome{
+			ExecutionErr:       fmt.Errorf("scheduled agent failed: %s", redact.Text(err.Error())),
+			NotificationStatus: cron.NotificationStatusSkipped,
+		}
 	}
 
-	if response != "" {
-		t.executor.PublishResponseIfNeeded(ctx, channel, chatID, sessionKey, response)
+	if response == "" {
+		return CronJobOutcome{NotificationStatus: cron.NotificationStatusSkipped}
 	}
-	return CronJobOutcome{}
+
+	if publisher, ok := t.executor.(ResponseOutcomePublisher); ok {
+		notifStatus, pubErr := publisher.PublishResponseOutcome(ctx, channel, chatID, sessionKey, response)
+		if notifStatus == "" && pubErr != nil {
+			notifStatus = cron.NotificationStatusError
+		}
+		return CronJobOutcome{
+			NotificationStatus: notifStatus,
+			NotificationErr:    pubErr,
+		}
+	}
+
+	t.executor.PublishResponseIfNeeded(ctx, channel, chatID, sessionKey, response)
+	return CronJobOutcome{NotificationStatus: cron.NotificationStatusQueued}
 }

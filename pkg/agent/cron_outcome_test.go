@@ -1,0 +1,93 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/tools"
+)
+
+func TestAgentLoop_PublishResponseOutcome(t *testing.T) {
+	newLoop := func(t *testing.T, withMessageTool bool) (*AgentLoop, *bus.MessageBus) {
+		t.Helper()
+		cfg := config.DefaultConfig()
+		cfg.Agents.Defaults.Workspace = t.TempDir()
+		cfg.Agents.Defaults.ModelName = "test-model"
+		cfg.Tools.Message.Enabled = withMessageTool
+		msgBus := bus.NewMessageBus()
+		al := NewAgentLoop(cfg, msgBus, &mockProvider{})
+		t.Cleanup(al.Close)
+		return al, msgBus
+	}
+
+	t.Run("queued", func(t *testing.T) {
+		al, msgBus := newLoop(t, false)
+		status, err := al.PublishResponseOutcome(context.Background(), "telegram", "-1001", "sess-1", "hello")
+		if err != nil || status != "queued" {
+			t.Fatalf("got (%q, %v), want (queued, nil)", status, err)
+		}
+		select {
+		case msg := <-msgBus.OutboundChan():
+			if msg.Content != "hello" {
+				t.Fatalf("outbound content = %q, want hello", msg.Content)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("expected queued outbound message")
+		}
+	})
+
+	t.Run("empty skipped", func(t *testing.T) {
+		al, msgBus := newLoop(t, false)
+		status, err := al.PublishResponseOutcome(context.Background(), "telegram", "-1001", "sess-1", "")
+		if err != nil || status != "skipped" {
+			t.Fatalf("got (%q, %v), want (skipped, nil)", status, err)
+		}
+		select {
+		case msg := <-msgBus.OutboundChan():
+			t.Fatalf("unexpected outbound for empty reply: %+v", msg)
+		case <-time.After(50 * time.Millisecond):
+		}
+	})
+
+	t.Run("duplicate target skipped", func(t *testing.T) {
+		al, _ := newLoop(t, true)
+		cm := &recordingChannelManager{}
+		al.channelManager = cm
+		rawTool, ok := al.registry.GetDefaultAgent().Tools.Get("message")
+		if !ok {
+			t.Fatal("expected message tool")
+		}
+		mt := rawTool.(*tools.MessageTool)
+		mt.SetSendCallback(func(context.Context, string, string, string, string, []bus.MediaPart) error {
+			return nil
+		})
+		res := mt.Execute(
+			tools.WithToolSessionContext(context.Background(), "main", "sess-dup", nil),
+			map[string]any{"channel": "telegram", "chat_id": "-1001", "content": "sent"},
+		)
+		if res == nil || res.IsError {
+			t.Fatalf("message tool failed: %+v", res)
+		}
+
+		status, err := al.PublishResponseOutcome(context.Background(), "telegram", "-1001", "sess-dup", "final")
+		if err != nil || status != "skipped" {
+			t.Fatalf("got (%q, %v), want (skipped, nil)", status, err)
+		}
+		if len(cm.dismissed) != 1 || cm.dismissed[0] != "telegram:-1001" {
+			t.Fatalf("dismissed = %v, want [telegram:-1001]", cm.dismissed)
+		}
+	})
+
+	t.Run("closed bus error", func(t *testing.T) {
+		al, msgBus := newLoop(t, false)
+		msgBus.Close()
+		status, err := al.PublishResponseOutcome(context.Background(), "telegram", "-1001", "sess-1", "hello")
+		if !errors.Is(err, bus.ErrBusClosed) || status != "error" {
+			t.Fatalf("got (%q, %v), want (error, ErrBusClosed)", status, err)
+		}
+	})
+}
