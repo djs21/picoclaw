@@ -27,6 +27,9 @@ Parent: `pkg/AGENTS.md`.
   retries, emit at most one throttled `WarnCF` per `channel:chat_id` cooldown window (`60s`),
   log subsequent dropped frames at `DebugCF`, and publish `KindChannelMessageOutboundFailed`
   at `SeverityDebug` (`retries: 0`).
+- Synchronous `Manager.SendMessage` returns the send failure, stops at the first
+  failed text chunk, and reports partial delivery if earlier chunks succeeded.
+  Background dispatch keeps its existing retry and event behavior.
 - Pico fire-and-forget `no_reply` (`pkg/channels/pico/protocol.go`,
   `pkg/channels/pico/pico.go`, `pkg/channels/base.go`): optional `payload.no_reply: true`
   on inbound `message.send`/`media.send` propagates `InboundContext.Raw["no_reply"] == "true"`,

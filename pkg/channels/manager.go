@@ -1553,7 +1553,7 @@ func (m *Manager) sendWithRetry(
 	name string,
 	w *channelWorker,
 	msg bus.OutboundMessage,
-) ([]string, bool) {
+) error {
 	// Rate limit: wait for token
 	if err := w.limiter.Wait(ctx); err != nil {
 		// ctx canceled, shutting down
@@ -1568,13 +1568,13 @@ func (m *Manager) sendWithRetry(
 				Error:            err.Error(),
 			},
 		)
-		return nil, false
+		return err
 	}
 
 	// Pre-send: stop typing and try to edit placeholder
 	if msgIDs, handled := m.preSend(ctx, name, msg, w.ch); handled {
 		m.publishOutboundSent(name, msg, msgIDs)
-		return msgIDs, true
+		return nil
 	}
 
 	var lastErr error
@@ -1583,7 +1583,7 @@ func (m *Manager) sendWithRetry(
 		msgIDs, lastErr = w.ch.Send(ctx, msg)
 		if lastErr == nil {
 			m.publishOutboundSent(name, msg, msgIDs)
-			return msgIDs, true
+			return nil
 		}
 
 		// Permanent failures — don't retry
@@ -1603,7 +1603,7 @@ func (m *Manager) sendWithRetry(
 			case <-time.After(rateLimitDelay):
 				continue
 			case <-ctx.Done():
-				return nil, false
+				return ctx.Err()
 			}
 		}
 
@@ -1612,7 +1612,7 @@ func (m *Manager) sendWithRetry(
 		select {
 		case <-time.After(backoff):
 		case <-ctx.Done():
-			return nil, false
+			return ctx.Err()
 		}
 	}
 
@@ -1620,7 +1620,7 @@ func (m *Manager) sendWithRetry(
 	m.logOutboundFailure(name, outboundMessageChatID(msg), lastErr, false)
 	m.publishOutboundFailed(name, msg, lastErr, false)
 
-	return nil, false
+	return lastErr
 }
 
 func dispatchLoop[M any](
@@ -2081,6 +2081,18 @@ func (m *Manager) UnregisterChannel(name string) {
 	delete(m.channels, name)
 }
 
+type partialTextDeliveryError struct {
+ confirmed, total int
+ err error
+}
+
+func (e *partialTextDeliveryError) Error() string {
+ return fmt.Sprintf("partial text delivery: %d of %d chunks confirmed; do not resend the whole message: %v", e.confirmed, e.total, e.err)
+}
+
+func (e *partialTextDeliveryError) Unwrap() error { return e.err }
+func (e *partialTextDeliveryError) PartialDelivery() bool { return true }
+
 // SendMessage sends an outbound message synchronously through the channel
 // worker's rate limiter and retry logic. It blocks until the message is
 // delivered (or all retries are exhausted), which preserves ordering when
@@ -2105,17 +2117,19 @@ func (m *Manager) SendMessage(ctx context.Context, msg bus.OutboundMessage) erro
 	if mlp, ok := w.ch.(MessageLengthProvider); ok {
 		maxLen = mlp.MaxMessageLength()
 	}
-	if chunks := splitOutboundMessageContent(msg, maxLen); len(chunks) > 1 {
-		for _, chunk := range chunks {
-			chunkMsg := msg
-			chunkMsg.Content = chunk
-			m.sendWithRetry(ctx, channelName, w, chunkMsg)
+	chunks := splitOutboundMessageContent(msg, maxLen)
+	if len(chunks) == 0 {
+		return m.sendWithRetry(ctx, channelName, w, msg)
+	}
+	for i, chunk := range chunks {
+		part := msg
+		part.Content = chunk
+		if err := m.sendWithRetry(ctx, channelName, w, part); err != nil {
+			if i > 0 {
+				return &partialTextDeliveryError{confirmed: i, total: len(chunks), err: err}
+			}
+			return err
 		}
-	} else {
-		if len(chunks) == 1 {
-			msg.Content = chunks[0]
-		}
-		m.sendWithRetry(ctx, channelName, w, msg)
 	}
 	return nil
 }
