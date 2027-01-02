@@ -20,6 +20,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/fileutil"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 )
 
 const MaxReadFileSize = 64 * 1024 // 64KB limit to avoid context overflow
@@ -58,6 +59,10 @@ func validatePathWithAllowPaths(
 		if err != nil {
 			return "", fmt.Errorf("failed to resolve file path: %w", err)
 		}
+	}
+
+	if isProtectedSecretPath(absWorkspace, absPath) {
+		return "", fmt.Errorf("access denied: protected secret path")
 	}
 
 	if restrict {
@@ -1154,17 +1159,88 @@ func (w *whitelistFs) Open(path string) (fs.File, error) {
 	return w.sandbox.Open(path)
 }
 
+type secretGuardedFs struct {
+	workspace string
+	inner     fileSystem
+}
+
+func (s *secretGuardedFs) guard(path string) error {
+	if isProtectedSecretPath(s.workspace, path) {
+		return fmt.Errorf("access denied: protected secret path")
+	}
+	return nil
+}
+
+func (s *secretGuardedFs) ReadFile(path string) ([]byte, error) {
+	if err := s.guard(path); err != nil {
+		return nil, err
+	}
+	return s.inner.ReadFile(path)
+}
+
+func (s *secretGuardedFs) WriteFile(path string, data []byte) error {
+	if err := s.guard(path); err != nil {
+		return err
+	}
+	return s.inner.WriteFile(path, data)
+}
+
+func (s *secretGuardedFs) ReadDir(path string) ([]os.DirEntry, error) {
+	if err := s.guard(path); err != nil {
+		return nil, err
+	}
+	return s.inner.ReadDir(path)
+}
+
+func (s *secretGuardedFs) Open(path string) (fs.File, error) {
+	if err := s.guard(path); err != nil {
+		return nil, err
+	}
+	return s.inner.Open(path)
+}
+
+func isProtectedSecretPath(workspace, candidate string) bool {
+	trimmed := strings.TrimSpace(candidate)
+	if trimmed == "" {
+		return false
+	}
+	abs := trimmed
+	if !filepath.IsAbs(abs) {
+		if strings.TrimSpace(workspace) != "" {
+			if absWs, err := filepath.Abs(workspace); err == nil {
+				abs = filepath.Join(absWs, abs)
+			}
+		} else if absPath, err := filepath.Abs(abs); err == nil {
+			abs = absPath
+		}
+	}
+	abs = filepath.Clean(abs)
+	if toolshared.IsSecretPath(abs) {
+		return true
+	}
+	if resolved, err := resolvePathAgainstExistingAncestor(abs); err == nil {
+		if toolshared.IsSecretPath(resolved) {
+			return true
+		}
+	}
+	return false
+}
+
 // buildFs returns the appropriate fileSystem implementation based on restriction
 // settings and optional path whitelist patterns.
 func buildFs(workspace string, restrict bool, patterns []*regexp.Regexp) fileSystem {
+	var base fileSystem
 	if !restrict {
-		return &hostFs{}
+		base = &hostFs{}
+	} else {
+		sandbox := &sandboxFs{workspace: workspace}
+		if len(patterns) > 0 {
+			base = &whitelistFs{sandbox: sandbox, patterns: patterns}
+		} else {
+			base = sandbox
+		}
 	}
-	sandbox := &sandboxFs{workspace: workspace}
-	if len(patterns) > 0 {
-		return &whitelistFs{sandbox: sandbox, patterns: patterns}
-	}
-	return sandbox
+	return &secretGuardedFs{workspace: workspace, inner: base}
 }
 
 func normalizeRootRelPath(relPath string) string {

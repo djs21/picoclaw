@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 )
 
 const (
@@ -126,7 +128,7 @@ func (t *GrepSearchTool) Execute(ctx context.Context, args map[string]any) *Tool
 			return ErrorResult("access denied: search path outside workspace")
 		}
 	}
-	if isGrepSecretPath(target) {
+	if isProtectedSecretPath(t.workspace, target) {
 		return ErrorResult("access denied: protected secret path")
 	}
 
@@ -153,12 +155,12 @@ func (t *GrepSearchTool) Execute(ctx context.Context, args map[string]any) *Tool
 			if _, skip := grepSkippedDirs[name]; skip {
 				return filepath.SkipDir
 			}
-			if isGrepSecretPath(path) {
+			if toolshared.IsSecretPath(path) {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if d.Type()&os.ModeSymlink != 0 || isGrepSecretPath(path) {
+		if d.Type()&os.ModeSymlink != 0 || toolshared.IsSecretPath(path) {
 			return nil
 		}
 		info, statErr := d.Info()
@@ -250,22 +252,6 @@ func (t *GrepSearchTool) Execute(ctx context.Context, args map[string]any) *Tool
 func matchesAnyPattern(candidate string, patterns []*regexp.Regexp) bool {
 	for _, p := range patterns {
 		if p.MatchString(candidate) {
-			return true
-		}
-	}
-	return false
-}
-
-func isGrepSecretPath(candidate string) bool {
-	clean := filepath.ToSlash(filepath.Clean(candidate))
-	base := filepath.Base(clean)
-	if strings.Contains(clean, "/.picoclaw/") && filepath.Base(filepath.Dir(clean)) == ".picoclaw" {
-		if base == ".security.yml" || base == "config.json" || strings.HasPrefix(base, "config.json.bak") {
-			return true
-		}
-	}
-	for _, marker := range []string{"/.ssh", "/.gnupg", "/.aws"} {
-		if strings.HasSuffix(clean, marker) || strings.Contains(clean, marker+"/") {
 			return true
 		}
 	}

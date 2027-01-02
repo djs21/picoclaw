@@ -95,7 +95,7 @@ Parent: `pkg/AGENTS.md`.
   `[10, 300]`s timeout, failing closed when no interactive channel is available; `Always`
   TTL grants target `ASTClassification.Executable` (offending executable, `RiskUnknown` only).
 - `exec` isolation & workspace hygiene (`pkg/tools/bwrap_sandbox.go`,
-  `pkg/tools/secret_guard.go`, `pkg/tools/workspace_cleanup.go`):
+  `pkg/tools/shared/secret_guard.go`, `pkg/tools/secret_guard.go`, `pkg/tools/workspace_cleanup.go`):
   `tools.exec.sandbox` defaults to `"none"` and supports opt-in `"bwrap"` Linux
   bubblewrap confinement using a minimal read-only system allowlist (no `--ro-bind / /`),
   canonical symlink-resolved `--bind <workspace> <workspace>` / `--chdir` and
@@ -104,8 +104,11 @@ Parent: `pkg/AGENTS.md`.
   while still blocking `IsSecretPath`), a fail-closed startup canary probe
   (`ProbeBwrapSandbox`), and `background=true` parity in `executeRun`/`runBackground`
   (non-PTY wrapped in `bwrap` with `sanitizedExecEnv`; `pty=true` rejected under `bwrap`);
-  `IsSecretPath` blocks secret files (e.g., `config.json`, `.security.yml`, `.env`, SSH keys)
-  in `guardCommand`; `isNonLocalPathLiteralAST` skips nonexistent printf URL templates
+  `IsSecretPath` blocks known host secret paths (`.picoclaw/config.json`,
+  `config.json.bak*`, `.picoclaw/.security.yml`, `.ssh`, `.gnupg`, `.aws`) across `exec`,
+  `bwrap`, `read_file`, `list_dir`, `edit_file`, `load_image`, `grep_search`, and `message`
+  media (including symlink targets and unrestricted/allowlisted paths);
+  `isNonLocalPathLiteralAST` skips nonexistent printf URL templates
   (`%s`/`%d`/`%v`/`%q`), regex character classes (`[`/`]`), and non-redirect single-segment
   root literals (e.g. `/evaluate`) while keeping existing host paths, redirects, and
   `IsSecretPath` strictly blocked; `PruneWorkspaceScratch` prunes `tmp/` (7d) and
