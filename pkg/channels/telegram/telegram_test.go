@@ -871,6 +871,33 @@ func TestSend_MarkdownShortButHTMLLong_MultipleCalls(t *testing.T) {
 	)
 }
 
+func TestSend_MarkdownShortButHTMLLong_PartialSubChunkFailure(t *testing.T) {
+	callCount := 0
+	caller := &stubCaller{
+		callFn: func(ctx context.Context, url string, data *ta.RequestData) (*ta.Response, error) {
+			callCount++
+			if callCount == 1 {
+				return successResponse(t), nil
+			}
+			return nil, errors.New("network drop on second sub-chunk")
+		},
+	}
+	ch := newTestChannel(t, caller)
+
+	markdownContent := strings.Repeat("**a** ", 600)
+	msgIDs, err := ch.Send(context.Background(), bus.OutboundMessage{
+		ChatID:  "12345",
+		Content: markdownContent,
+	})
+
+	require.Error(t, err)
+	assert.Len(t, msgIDs, 1, "first sub-chunk ID should be returned on partial sub-chunk failure")
+	assert.True(t, errors.Is(err, channels.ErrTemporary), "underlying cause should remain unwrap-able")
+	var partial interface{ PartialDelivery() bool }
+	require.ErrorAs(t, err, &partial)
+	assert.True(t, partial.PartialDelivery(), "partial sub-chunk send must implement PartialDelivery()")
+}
+
 func TestSend_HTMLOverflow_WordBoundary(t *testing.T) {
 	caller := &stubCaller{
 		callFn: func(ctx context.Context, url string, data *ta.RequestData) (*ta.Response, error) {

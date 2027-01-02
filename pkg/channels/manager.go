@@ -1586,9 +1586,9 @@ func (m *Manager) sendWithRetry(
 			return nil
 		}
 
-		// Permanent failures — don't retry
+		// Permanent or partial failures — don't retry
 		if errors.Is(lastErr, ErrNotRunning) || errors.Is(lastErr, ErrSendFailed) ||
-			errors.Is(lastErr, ErrNoActiveConnections) {
+			errors.Is(lastErr, ErrNoActiveConnections) || isPartialDeliveryError(lastErr) {
 			break
 		}
 
@@ -1777,9 +1777,9 @@ func (m *Manager) sendMediaWithRetry(
 			return msgIDs, nil
 		}
 
-		// Permanent failures — don't retry
+		// Permanent or partial failures — don't retry
 		if errors.Is(lastErr, ErrNotRunning) || errors.Is(lastErr, ErrSendFailed) ||
-			errors.Is(lastErr, ErrNoActiveConnections) {
+			errors.Is(lastErr, ErrNoActiveConnections) || isPartialDeliveryError(lastErr) {
 			break
 		}
 
@@ -2092,6 +2092,11 @@ func (e *partialTextDeliveryError) Error() string {
 
 func (e *partialTextDeliveryError) Unwrap() error         { return e.err }
 func (e *partialTextDeliveryError) PartialDelivery() bool { return true }
+
+func isPartialDeliveryError(err error) bool {
+	var partial interface{ PartialDelivery() bool }
+	return errors.As(err, &partial) && partial.PartialDelivery()
+}
 
 // SendMessage sends an outbound message synchronously through the channel
 // worker's rate limiter and retry logic. It blocks until the message is

@@ -60,19 +60,27 @@ func (al *AgentLoop) publishResponseOrError(
 	al.PublishResponseIfNeeded(ctx, channel, chatID, sessionKey, response)
 }
 
+func (al *AgentLoop) messageToolForSession(sessionKey string) *tools.MessageTool {
+	agent := al.agentForSession(sessionKey)
+	if agent == nil || agent.Tools == nil {
+		return nil
+	}
+	tool, ok := agent.Tools.Get("message")
+	if !ok {
+		return nil
+	}
+	mt, _ := tool.(*tools.MessageTool)
+	return mt
+}
+
 func (al *AgentLoop) PublishResponseIfNeeded(ctx context.Context, channel, chatID, sessionKey, response string) {
 	if response == "" {
 		return
 	}
 
 	alreadySentToSameChat := false
-	defaultAgent := al.GetRegistry().GetDefaultAgent()
-	if defaultAgent != nil {
-		if tool, ok := defaultAgent.Tools.Get("message"); ok {
-			if mt, ok := tool.(*tools.MessageTool); ok {
-				alreadySentToSameChat = mt.ShouldSuppressReplyTo(sessionKey, channel, chatID)
-			}
-		}
+	if mt := al.messageToolForSession(sessionKey); mt != nil {
+		alreadySentToSameChat = mt.ShouldSuppressReplyTo(sessionKey, channel, chatID)
 	}
 
 	if alreadySentToSameChat {

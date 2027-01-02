@@ -471,6 +471,7 @@ func spawnSubTurn(
 		if cfg.Async {
 			deliverSubTurnResult(al, parentTS, childID, result)
 		}
+		resetMessageToolRoundForAgent(childTS.agent, childID)
 
 		status := "completed"
 		if err != nil {

@@ -54,3 +54,37 @@ func TestManagerSendMessageReportsDeliveryOutcome(t *testing.T) {
 		})
 	}
 }
+
+type channelPartialErr struct{ err error }
+
+func (e channelPartialErr) Error() string {
+	return "partial sub-chunk failure: " + e.err.Error()
+}
+func (e channelPartialErr) Unwrap() error         { return e.err }
+func (e channelPartialErr) PartialDelivery() bool { return true }
+
+func TestManagerSendMessageStopsRetryOnChannelPartialDelivery(t *testing.T) {
+	m := newTestManager()
+	ch := &mockChannelWithLength{maxLen: 4000}
+	ch.sendFn = func(context.Context, bus.OutboundMessage) error {
+		return channelPartialErr{err: ErrTemporary}
+	}
+	m.channels["telegram"] = ch
+	m.workers["telegram"] = &channelWorker{ch: ch, limiter: rate.NewLimiter(rate.Inf, 1)}
+
+	err := m.SendMessage(context.Background(), bus.OutboundMessage{
+		Channel: "telegram",
+		ChatID:  "1",
+		Content: "hello",
+	})
+	if !errors.Is(err, ErrTemporary) {
+		t.Fatalf("expected underlying ErrTemporary, got %v", err)
+	}
+	var partial interface{ PartialDelivery() bool }
+	if !errors.As(err, &partial) || !partial.PartialDelivery() {
+		t.Fatalf("expected PartialDelivery() error, got %v", err)
+	}
+	if got := len(ch.sentMessages); got != 1 {
+		t.Fatalf("Send called %d times, want 1 (must not retry after partial delivery)", got)
+	}
+}

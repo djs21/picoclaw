@@ -350,3 +350,70 @@ func TestRun_PicoNoReplySuppressesOriginWhenMessageToolFails(t *testing.T) {
 		t.Fatal("expected provider turn to observe message delivery failure tool result")
 	}
 }
+
+func TestMessageTool_MultiAgentSuppressionAndReset(t *testing.T) {
+	ws := t.TempDir()
+	cfg := &config.Config{
+		Agents: config.AgentsConfig{
+			Defaults: config.AgentDefaults{
+				Workspace:         ws,
+				ModelName:         "test-model",
+				MaxTokens:         4096,
+				MaxToolIterations: 5,
+			},
+			List: []config.AgentConfig{
+				{ID: "sales", Default: true},
+				{ID: "support"},
+			},
+		},
+		Tools: config.ToolsConfig{
+			Message: config.MessageToolsConfig{
+				ToolConfig: config.ToolConfig{Enabled: true},
+			},
+		},
+	}
+
+	msgBus := bus.NewMessageBus()
+	al := NewAgentLoop(cfg, msgBus, &mockProvider{})
+	t.Cleanup(al.Close)
+
+	support, ok := al.registry.GetAgent("support")
+	if !ok || support == nil {
+		t.Fatal("expected support agent")
+	}
+	rawTool, ok := support.Tools.Get("message")
+	if !ok {
+		t.Fatal("expected support message tool")
+	}
+	mt := rawTool.(*tools.MessageTool)
+
+	sessionKey := "agent:support:telegram:123"
+	res := mt.Execute(
+		tools.WithToolSessionContext(context.Background(), "support", sessionKey, nil),
+		map[string]any{
+			"channel": "telegram",
+			"chat_id": "123",
+			"content": "handled by support",
+		},
+	)
+	if res == nil || res.IsError {
+		t.Fatalf("support message tool failed: %+v", res)
+	}
+	select {
+	case <-msgBus.OutboundChan():
+	case <-time.After(time.Second):
+		t.Fatal("expected outbound from message tool")
+	}
+
+	al.PublishResponseIfNeeded(context.Background(), "telegram", "123", sessionKey, "duplicate from support")
+	select {
+	case extra := <-msgBus.OutboundChan():
+		t.Fatalf("expected duplicate final reply suppressed for non-default support agent, got %+v", extra)
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	al.resetMessageToolRound(sessionKey)
+	if mt.ShouldSuppressReplyTo(sessionKey, "telegram", "123") {
+		t.Fatal("expected resetMessageToolRound to clear support agent's message tracker")
+	}
+}

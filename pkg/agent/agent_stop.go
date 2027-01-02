@@ -112,13 +112,16 @@ func (al *AgentLoop) resetMessageToolRound(sessionKey string) {
 	if strings.TrimSpace(sessionKey) == "" {
 		return
 	}
-	if registry := al.GetRegistry(); registry != nil {
-		if agent := registry.GetDefaultAgent(); agent != nil {
-			if tool, ok := agent.Tools.Get("message"); ok {
-				if resetter, ok := tool.(interface{ ResetSentInRound(sessionKey string) }); ok {
-					resetter.ResetSentInRound(sessionKey)
-				}
-			}
+	resetMessageToolRoundForAgent(al.agentForSession(sessionKey), sessionKey)
+}
+
+func resetMessageToolRoundForAgent(agent *AgentInstance, sessionKey string) {
+	if agent == nil || agent.Tools == nil || strings.TrimSpace(sessionKey) == "" {
+		return
+	}
+	if tool, ok := agent.Tools.Get("message"); ok {
+		if resetter, ok := tool.(interface{ ResetSentInRound(sessionKey string) }); ok {
+			resetter.ResetSentInRound(sessionKey)
 		}
 	}
 }
