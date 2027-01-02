@@ -13,6 +13,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/constants"
 	"github.com/sipeed/picoclaw/pkg/cron"
+	"github.com/sipeed/picoclaw/pkg/redact"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
@@ -599,7 +600,11 @@ func (t *CronTool) enableJob(ctx context.Context, args map[string]any, enable bo
 }
 
 // ExecuteJob executes a cron job through the agent
-func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) string {
+type CronJobOutcome struct {
+	ExecutionErr error
+}
+
+func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) CronJobOutcome {
 	// Get channel/chatID from job payload
 	channel := job.Payload.Channel
 	chatID := job.Payload.To
@@ -622,7 +627,7 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) string {
 				Context: bus.NewOutboundContext(channel, chatID, ""),
 				Content: output,
 			})
-			return "ok"
+			return CronJobOutcome{ExecutionErr: fmt.Errorf("scheduled command execution is disabled")}
 		}
 		if !t.allowCommand {
 			output := "Error executing scheduled command: disabled by tools.cron.allow_command"
@@ -632,7 +637,7 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) string {
 				Context: bus.NewOutboundContext(channel, chatID, ""),
 				Content: output,
 			})
-			return "ok"
+			return CronJobOutcome{ExecutionErr: fmt.Errorf("scheduled command disabled by tools.cron.allow_command")}
 		}
 
 		args := map[string]any{
@@ -656,7 +661,10 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) string {
 			Context: bus.NewOutboundContext(channel, chatID, ""),
 			Content: output,
 		})
-		return "ok"
+		if result.IsError {
+			return CronJobOutcome{ExecutionErr: fmt.Errorf("scheduled command failed")}
+		}
+		return CronJobOutcome{}
 	}
 
 	sessionKey := fmt.Sprintf("agent:cron-%s-%s", job.ID, uuid.New().String())
@@ -670,11 +678,11 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) string {
 		chatID,
 	)
 	if err != nil {
-		return fmt.Sprintf("Error: %v", err)
+		return CronJobOutcome{ExecutionErr: fmt.Errorf("scheduled agent failed: %s", redact.Text(err.Error()))}
 	}
 
 	if response != "" {
 		t.executor.PublishResponseIfNeeded(ctx, channel, chatID, sessionKey, response)
 	}
-	return "ok"
+	return CronJobOutcome{}
 }

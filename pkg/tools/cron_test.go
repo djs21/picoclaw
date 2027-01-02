@@ -1146,8 +1146,8 @@ func TestCronTool_ExecuteJobPublishesErrorWhenExecDisabled(t *testing.T) {
 	job.Payload.To = "direct"
 	job.Payload.Command = "df -h"
 
-	if got := tool.ExecuteJob(context.Background(), job); got != "ok" {
-		t.Fatalf("ExecuteJob() = %q, want ok", got)
+	if got := tool.ExecuteJob(context.Background(), job).ExecutionErr; got == nil {
+		t.Fatal("ExecuteJob() did not report disabled exec")
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -1174,8 +1174,8 @@ func TestCronTool_ExecuteJobPublishesAgentResponse(t *testing.T) {
 	job.Payload.To = "chat-1"
 	job.Payload.Message = "send me a poem"
 
-	if got := tool.ExecuteJob(context.Background(), job); got != "ok" {
-		t.Fatalf("ExecuteJob() = %q, want ok", got)
+	if got := tool.ExecuteJob(context.Background(), job).ExecutionErr; got != nil {
+		t.Fatalf("ExecuteJob(): %v", got)
 	}
 
 	if !strings.HasPrefix(executor.lastKey, "agent:cron-job-1-") {
@@ -1207,8 +1207,8 @@ func TestCronTool_ExecuteJobSkipsEmptyAgentResponse(t *testing.T) {
 	job.Payload.To = "chat-1"
 	job.Payload.Message = "say nothing"
 
-	if got := tool.ExecuteJob(context.Background(), job); got != "ok" {
-		t.Fatalf("ExecuteJob() = %q, want ok", got)
+	if got := tool.ExecuteJob(context.Background(), job).ExecutionErr; got != nil {
+		t.Fatalf("ExecuteJob(): %v", got)
 	}
 
 	if executor.publishedResp != "" {
@@ -1225,8 +1225,8 @@ func TestCronTool_ExecuteJobSkipsWhenMessageToolAlreadySent(t *testing.T) {
 	job.Payload.To = "chat-1"
 	job.Payload.Message = "send weather"
 
-	if got := tool.ExecuteJob(context.Background(), job); got != "ok" {
-		t.Fatalf("ExecuteJob() = %q, want ok", got)
+	if got := tool.ExecuteJob(context.Background(), job).ExecutionErr; got != nil {
+		t.Fatalf("ExecuteJob(): %v", got)
 	}
 
 	if executor.publishedResp != "" {
@@ -1242,8 +1242,8 @@ func TestCronTool_ExecuteJobRunsCommand(t *testing.T) {
 	job.Payload.Command = "echo cron-test-ok"
 	tool.allowCommand = true
 
-	if got := tool.ExecuteJob(context.Background(), job); got != "ok" {
-		t.Fatalf("ExecuteJob() = %q, want ok", got)
+	if got := tool.ExecuteJob(context.Background(), job).ExecutionErr; got != nil {
+		t.Fatalf("ExecuteJob(): %v", got)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -1272,9 +1272,9 @@ func TestCronTool_ExecuteJobReturnsErrorWithoutPublish(t *testing.T) {
 	job.Payload.To = "chat-1"
 	job.Payload.Message = "do something"
 
-	got := tool.ExecuteJob(context.Background(), job)
-	if !strings.Contains(got, "agent failure") {
-		t.Fatalf("ExecuteJob() = %q, want error message", got)
+	got := tool.ExecuteJob(context.Background(), job).ExecutionErr
+	if got == nil || !strings.Contains(got.Error(), "agent failure") {
+		t.Fatalf("ExecuteJob() = %v, want agent failure", got)
 	}
 
 	if executor.publishedResp != "" {
