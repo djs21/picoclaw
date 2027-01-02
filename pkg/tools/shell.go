@@ -1274,18 +1274,22 @@ func encodeKeyToken(token string, ptyKeyMode PtyKeyMode) (string, error) {
 
 	// Handle ctrl-X format (c-x)
 	if strings.HasPrefix(token, "c-") {
-		char := token[2]
-		if char >= 'a' && char <= 'z' {
-			return string(rune(char) & 0x1f), nil // ctrl-a through ctrl-z
+		if len(token) == 3 {
+			char := token[2]
+			if char >= 'a' && char <= 'z' {
+				return string(rune(char) & 0x1f), nil // ctrl-a through ctrl-z
+			}
 		}
 		return "", fmt.Errorf("invalid ctrl key: %s", token)
 	}
 
 	// Handle ctrl-X format (ctrl-x)
 	if strings.HasPrefix(token, "ctrl-") {
-		char := token[5]
-		if char >= 'a' && char <= 'z' {
-			return string(rune(char) & 0x1f), nil
+		if len(token) == 6 {
+			char := token[5]
+			if char >= 'a' && char <= 'z' {
+				return string(rune(char) & 0x1f), nil
+			}
 		}
 		return "", fmt.Errorf("invalid ctrl key: %s", token)
 	}

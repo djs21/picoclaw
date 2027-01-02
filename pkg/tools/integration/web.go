@@ -216,7 +216,7 @@ func (p *BraveSearchProvider) Search(
 			continue
 		}
 
-		body, err := io.ReadAll(resp.Body)
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 5*1024*1024))
 		_ = resp.Body.Close()
 
 		if err != nil {
@@ -349,7 +349,7 @@ func (p *TavilySearchProvider) Search(
 			continue
 		}
 
-		body, err := io.ReadAll(resp.Body)
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 5*1024*1024))
 		_ = resp.Body.Close()
 
 		if err != nil {
@@ -439,7 +439,7 @@ func (p *DuckDuckGoSearchProvider) Search(
 		return "", fmt.Errorf("DuckDuckGo returned HTTP %d", resp.StatusCode)
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 5*1024*1024))
 	if err != nil {
 		return "", fmt.Errorf("failed to read response: %w", err)
 	}
@@ -448,7 +448,7 @@ func (p *DuckDuckGoSearchProvider) Search(
 }
 
 func (p *DuckDuckGoSearchProvider) extractResults(
-	html string,
+	rawHTML string,
 	count int,
 	query string,
 ) (string, error) {
@@ -458,7 +458,7 @@ func (p *DuckDuckGoSearchProvider) extractResults(
 	// Try finding the result links directly first, as they are the most critical
 	// Pattern: <a class="result__a" href="...">Title</a>
 	// The previous regex was a bit strict. Let's make it more flexible for attributes order/content
-	matches := reDDGLink.FindAllStringSubmatch(html, count+5)
+	matches := reDDGLink.FindAllStringSubmatch(rawHTML, count+5)
 
 	if len(matches) == 0 {
 		return fmt.Sprintf("No results found or extraction failed. Query: %s", query), nil
@@ -475,20 +475,23 @@ func (p *DuckDuckGoSearchProvider) extractResults(
 
 	// A better regex approach: iterate through text and find matches in order
 	// But for now, let's grab all snippets too
-	snippetMatches := reDDGSnippet.FindAllStringSubmatch(html, count+5)
+	snippetMatches := reDDGSnippet.FindAllStringSubmatch(rawHTML, count+5)
 
 	maxItems := min(len(matches), count)
 
 	for i := range maxItems {
-		urlStr := matches[i][1]
+		urlStr := html.UnescapeString(matches[i][1])
 		title := stripTags(matches[i][2])
 		title = strings.TrimSpace(title)
 
 		// URL decoding if needed
 		if strings.Contains(urlStr, "uddg=") {
-			if u, err := url.QueryUnescape(urlStr); err == nil {
-				_, after, ok := strings.Cut(u, "uddg=")
-				if ok {
+			if parsed, err := url.Parse(urlStr); err == nil {
+				if target := parsed.Query().Get("uddg"); target != "" {
+					urlStr = target
+				}
+			} else if u, err := url.QueryUnescape(urlStr); err == nil {
+				if _, after, ok := strings.Cut(u, "uddg="); ok {
 					urlStr = after
 				}
 			}
@@ -1040,9 +1043,20 @@ func (t *WebFetchTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 	}
 
 	maxChars := t.maxChars
-	if mc, ok := args["maxChars"].(float64); ok {
-		if int(mc) > 100 {
-			maxChars = int(mc)
+	if rawMC, exists := args["maxChars"]; exists && rawMC != nil {
+		switch v := rawMC.(type) {
+		case float64:
+			if int(v) > 100 {
+				maxChars = int(v)
+			}
+		case int:
+			if v > 100 {
+				maxChars = v
+			}
+		case int64:
+			if v > 100 {
+				maxChars = int(v)
+			}
 		}
 	}
 

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 )
@@ -124,26 +125,49 @@ func (t *GrepSearchTool) Execute(ctx context.Context, args map[string]any) *Tool
 	}
 
 	if t.restrict && t.workspace != "" {
-		if !isWithinWorkspace(target, t.workspace) && !matchesAnyPattern(target, t.allowPaths) {
-			return ErrorResult("access denied: search path outside workspace")
+		validated, valErr := validatePathWithAllowPaths(target, t.workspace, true, t.allowPaths)
+		if valErr != nil {
+			return ErrorResult(valErr.Error())
 		}
+		target = validated
 	}
 	if isProtectedSecretPath(t.workspace, target) {
 		return ErrorResult("access denied: protected secret path")
+	}
+
+	walkRoot := target
+	info, lstatErr := os.Lstat(target)
+	if lstatErr != nil {
+		return ErrorResult(fmt.Sprintf("search failed: %v", lstatErr)).WithError(lstatErr)
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		resolvedTarget, resolveErr := filepath.EvalSymlinks(target)
+		if resolveErr != nil {
+			return ErrorResult(fmt.Sprintf("search failed: %v", resolveErr)).WithError(resolveErr)
+		}
+		if t.restrict && t.workspace != "" {
+			if _, valErr := validatePathWithAllowPaths(resolvedTarget, t.workspace, true, t.allowPaths); valErr != nil {
+				return ErrorResult(valErr.Error())
+			}
+		}
+		if isProtectedSecretPath(t.workspace, resolvedTarget) {
+			return ErrorResult("access denied: protected secret path")
+		}
+		walkRoot = resolvedTarget
 	}
 
 	matches := make([]string, 0, min(maxResults, 32))
 	truncated := false
 	incomplete := 0
 	unread := func(path string, err error) error {
-		if path == target {
+		if path == walkRoot {
 			return err
 		}
 		incomplete++
 		return nil
 	}
 
-	walkErr := filepath.WalkDir(target, func(path string, d fs.DirEntry, walkErr error) error {
+	walkErr := filepath.WalkDir(walkRoot, func(path string, d fs.DirEntry, walkErr error) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -209,7 +233,11 @@ func (t *GrepSearchTool) Execute(ctx context.Context, args map[string]any) *Tool
 			line := scanner.Text()
 			if re.MatchString(line) {
 				if len(line) > grepMaxLineChars {
-					line = line[:grepMaxLineChars] + "..."
+					end := grepMaxLineChars
+					for end > 0 && !utf8.RuneStart(line[end]) {
+						end--
+					}
+					line = line[:end] + "..."
 				}
 				matches = append(matches, fmt.Sprintf("%s:%d: %s", displayPath, lineNo, line))
 				if len(matches) >= maxResults {

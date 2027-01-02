@@ -816,21 +816,43 @@ func readNextLinePrefix(reader *bufio.Reader, maxBytes int64) ([]byte, bool, boo
 
 		switch {
 		case err == nil:
-			return out.Bytes(), complete, sawData, nil
+			if !complete {
+				return trimIncompleteUTF8Tail(out.Bytes()), false, sawData, nil
+			}
+			return out.Bytes(), true, sawData, nil
 		case errors.Is(err, bufio.ErrBufferFull):
 			if !complete {
-				return out.Bytes(), false, true, nil
+				return trimIncompleteUTF8Tail(out.Bytes()), false, true, nil
 			}
 			continue
 		case errors.Is(err, io.EOF):
 			if !sawData {
 				return nil, true, false, nil
 			}
-			return out.Bytes(), complete, true, nil
+			if !complete {
+				return trimIncompleteUTF8Tail(out.Bytes()), false, true, nil
+			}
+			return out.Bytes(), true, true, nil
 		default:
 			return nil, false, false, err
 		}
 	}
+}
+
+func trimIncompleteUTF8Tail(b []byte) []byte {
+	if len(b) == 0 {
+		return b
+	}
+	limit := max(0, len(b)-utf8.UTFMax)
+	for i := len(b) - 1; i >= limit; i-- {
+		if utf8.RuneStart(b[i]) {
+			if !utf8.FullRune(b[i:]) {
+				return b[:i]
+			}
+			return b
+		}
+	}
+	return b
 }
 
 func readerHasMoreContent(reader *bufio.Reader) (bool, error) {

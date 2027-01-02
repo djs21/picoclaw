@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -973,5 +974,30 @@ func TestReadFileLinesTool_ExactByteBudgetBoundaryIncludesPrefix(t *testing.T) {
 	}
 	if !strings.Contains(result.ForLLM, "start_line=2") {
 		t.Fatalf("expected continuation at line 2, got: %s", result.ForLLM)
+	}
+}
+
+func TestReadFileLinesTool_MidLineTruncationPreservesUTF8(t *testing.T) {
+	tmpDir := t.TempDir()
+	testFile := filepath.Join(tmpDir, "utf8_midline.txt")
+	// Prefix "1|" is 2 bytes; remaining budget for maxSize=5 is 3 bytes.
+	// Content "abé" is 4 bytes ('a','b',0xc3,0xa9), so byte 3 lands mid-rune.
+	if err := os.WriteFile(testFile, []byte("ab\u00e9clair\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	tool := NewReadFileLinesTool(tmpDir, false, 5)
+	result := tool.Execute(context.Background(), map[string]any{
+		"path":       testFile,
+		"start_line": 1,
+	})
+	if result.IsError {
+		t.Fatalf("Execute() error = %s", result.ForLLM)
+	}
+	if !utf8.ValidString(result.ForLLM) {
+		t.Fatalf("expected valid UTF-8 on mid-line truncation, got %q", result.ForLLM)
+	}
+	if !strings.Contains(result.ForLLM, "1|ab") || !strings.Contains(result.ForLLM, "was cut mid-line") {
+		t.Fatalf("unexpected truncated output: %q", result.ForLLM)
 	}
 }

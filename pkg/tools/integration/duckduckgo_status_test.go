@@ -28,3 +28,16 @@ func TestDuckDuckGoReportsHTTPFailure(t *testing.T) {
 		}
 	}
 }
+
+func TestDuckDuckGoExtractsCleanUDDGURL(t *testing.T) {
+	html := `<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fsearch%3Fa%3D1%26b%3D2&amp;rut=deadbeef">Example Title</a>`
+	provider := &DuckDuckGoSearchProvider{}
+	got, err := provider.extractResults(html, 5, "example")
+	if err != nil {
+		t.Fatalf("extractResults: %v", err)
+	}
+	want := "https://example.com/search?a=1&b=2"
+	if !strings.Contains(got, want) || strings.Contains(got, "rut=") {
+		t.Fatalf("got %q, want clean URL %q without tracking params", got, want)
+	}
+}

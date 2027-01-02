@@ -1869,8 +1869,14 @@ func TestEncodeKeyToken(t *testing.T) {
 		{"UP", "\x1b[A", false},
 		{"DOWN", "\x1b[B", false},
 
-		// Unknown keys should return error (use write action for text input)
+		// Unknown or malformed modifier keys should return error without panicking
 		{"unknown-key", "", true},
+		{"c-", "", true},
+		{"ctrl-", "", true},
+		{"c-ab", "", true},
+		{"ctrl-ab", "", true},
+		{"m-", "", true},
+		{"alt-", "", true},
 	}
 
 	for _, tt := range tests {

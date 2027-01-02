@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestGrepSearchDoesNotReportFalseNoMatch(t *testing.T) {
@@ -38,4 +39,75 @@ func TestGrepSearchDoesNotReportFalseNoMatch(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestGrepSearchExplicitSymlinkAndUTF8Boundary(t *testing.T) {
+	outer := t.TempDir()
+	ws := filepath.Join(outer, "ws")
+	sub := filepath.Join(ws, "sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	targetFile := filepath.Join(sub, "notes.txt")
+	longUTF8 := "match " + strings.Repeat("a", 233) + "éclair" // 'é' spans byte 239-240
+	if err := os.WriteFile(targetFile, []byte(longUTF8+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outsideFile := filepath.Join(outer, "outside.txt")
+	if err := os.WriteFile(outsideFile, []byte("match outside\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	linkFile := filepath.Join(ws, "link-file.txt")
+	linkDir := filepath.Join(ws, "link-dir")
+	linkOutside := filepath.Join(ws, "link-outside.txt")
+	linkBroken := filepath.Join(ws, "link-broken.txt")
+	if err := os.Symlink(targetFile, linkFile); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if err := os.Symlink(sub, linkDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outsideFile, linkOutside); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(ws, "missing-target.txt"), linkBroken); err != nil {
+		t.Fatal(err)
+	}
+
+	tool := NewGrepSearchTool(ws, true)
+
+	for _, tc := range []struct {
+		name, path string
+	}{
+		{"explicit symlink file", "link-file.txt"},
+		{"explicit symlink dir", "link-dir"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := tool.Execute(context.Background(), map[string]any{"path": tc.path, "pattern": "match"})
+			if res.IsError {
+				t.Fatalf("unexpected error: %s", res.ForLLM)
+			}
+			if !strings.Contains(res.ForLLM, "match ") {
+				t.Fatalf("expected match for %s, got %q", tc.name, res.ForLLM)
+			}
+			if !utf8.ValidString(res.ForLLM) {
+				t.Fatalf("expected valid UTF-8 output after line truncation, got %q", res.ForLLM)
+			}
+		})
+	}
+
+	t.Run("escaping symlink rejected", func(t *testing.T) {
+		res := tool.Execute(context.Background(), map[string]any{"path": "link-outside.txt", "pattern": "match"})
+		if !res.IsError || !strings.Contains(res.ForLLM, "access denied") {
+			t.Fatalf("expected access denied for escaping symlink, got %+v", res)
+		}
+	})
+
+	t.Run("broken symlink errors instead of no matches", func(t *testing.T) {
+		res := tool.Execute(context.Background(), map[string]any{"path": "link-broken.txt", "pattern": "match"})
+		if !res.IsError {
+			t.Fatalf("expected error for broken symlink, got %+v", res)
+		}
+	})
 }
