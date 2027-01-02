@@ -219,6 +219,8 @@ as containers, VMs, or an approval flow around build-and-run commands.
 
 `message` sends text, media, and files to the current chat channel. It is the only outbound file-delivery path; the former `send_file` tool was consolidated into it through the `file_path` parameter.
 
+A synchronous text send reports channel failures. If earlier chunks succeeded, the tool reports partial delivery and stops sending; do not resend the whole message. When only the outbound bus is available, an accepted text message is reported as queued, not delivered. Confirmed, queued, and partial sends suppress a duplicate final turn reply to the same target, whereas a total failure does not; media delivery behavior is unchanged.
+
 | Config | Type | Default | Description |
 |--------|------|---------|-------------|
 | `enabled` | bool | `true` | Registers the `message` tool |

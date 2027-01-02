@@ -26,6 +26,8 @@ type (
 	WebFetchTool             = integrationtools.WebFetchTool
 )
 
+var ErrMessageQueued = integrationtools.ErrMessageQueued
+
 func NewMessageTool() *MessageTool {
 	return integrationtools.NewMessageTool()
 }

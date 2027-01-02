@@ -14,6 +14,8 @@ Parent: `pkg/AGENTS.md`.
 - Removing a tool is cross-cutting: tool package, registration, config fields
   and defaults, `config/config.example.json`, dashboard catalog and its tests,
   `workspace/skills/` docs, `docs/`, and any i18n reason codes.
+- `message` distinguishes confirmed text delivery from queue acceptance and
+  reports partial delivery as an error without advising a full resend.
 - Media type decisions must mirror `inferMediaType` in
   `pkg/agent/agent_utils.go`: SVG (`image/svg*` or `.svg`) is sent as `file`,
   never `image`, because raster-only endpoints such as Telegram `SendPhoto`

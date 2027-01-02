@@ -343,6 +343,9 @@ func (c *TelegramChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]
 					useMarkdownV2: useMarkdownV2,
 				})
 				if err != nil {
+					if len(messageIDs) > 0 {
+						return messageIDs, &partialTelegramDeliveryError{sent: len(messageIDs), err: err}
+					}
 					return nil, err
 				}
 				messageIDs = append(messageIDs, msgID)
@@ -383,6 +386,9 @@ func (c *TelegramChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]
 			useMarkdownV2: useMarkdownV2,
 		})
 		if err != nil {
+			if len(messageIDs) > 0 {
+				return messageIDs, &partialTelegramDeliveryError{sent: len(messageIDs), err: err}
+			}
 			return nil, err
 		}
 		messageIDs = append(messageIDs, msgID)
@@ -398,6 +404,18 @@ func (c *TelegramChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]
 
 	return messageIDs, nil
 }
+
+type partialTelegramDeliveryError struct {
+	sent int
+	err  error
+}
+
+func (e *partialTelegramDeliveryError) Error() string {
+	return fmt.Sprintf("partial text delivery: %d sub-chunk(s) sent; do not resend the whole message: %v", e.sent, e.err)
+}
+
+func (e *partialTelegramDeliveryError) Unwrap() error         { return e.err }
+func (e *partialTelegramDeliveryError) PartialDelivery() bool { return true }
 
 type sendChunkParams struct {
 	chatID        int64

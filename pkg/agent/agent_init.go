@@ -211,7 +211,10 @@ func registerSharedTools(
 				}
 				pubCtx, pubCancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer pubCancel()
-				return msgBus.PublishOutbound(pubCtx, outboundMessage)
+				if err := msgBus.PublishOutbound(pubCtx, outboundMessage); err != nil {
+					return err
+				}
+				return tools.ErrMessageQueued
 			})
 			regTool(messageTool)
 		}
