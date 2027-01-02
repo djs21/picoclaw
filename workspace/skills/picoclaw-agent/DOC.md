@@ -148,6 +148,7 @@ Notes:
 
 - The current CLI `picoclaw cron add` supports recurring jobs only: `--every` or `--cron`.
 - One-shot `at_seconds` jobs exist in the cron system, but not as a first-class CLI flag today.
+- The agent-facing `cron` tool also supports `action: "run"` (enforcing the same channel/chat access rules as `get`/`update`) and records `state.lastStatus` (`"ok"` / `"error"`) separately from `state.lastNotificationStatus` (`"queued"` / `"skipped"` / `"error"`).
 
 ## Providers
 
@@ -241,7 +242,7 @@ Important activation rules:
 - `send_tts` is registered only when a TTS provider is available.
 - `spawn` requires `subagent` support to be enabled in `tools.subagent`.
 - MCP discovery tools are relevant only when deferred MCP discovery is enabled.
-- `message` can be configured for outbound media as well as plain text. When targeting a specific Telegram forum topic/thread via `message`, pass `channel: "telegram"` and `chat_id: "<chatID>/<threadID>"` (for example `"-1001234567890/42"`). For `/pico/ws` automation pokes that send `payload.no_reply: true`, origin-session replies are suppressed so external delivery depends on calling `message` explicitly.
+- `message` can be configured for outbound media as well as plain text, and distinguishes confirmed delivery from `queued` (`delivery unconfirmed`) and `partial delivery` errors (do not resend the whole payload after partial delivery). When targeting a specific Telegram forum topic/thread via `message`, pass `channel: "telegram"` and `chat_id: "<chatID>/<threadID>"` (for example `"-1001234567890/42"`). For `/pico/ws` automation pokes that send `payload.no_reply: true`, origin-session replies are suppressed so external delivery depends on calling `message` explicitly.
 
 For per-tool configuration, read `docs/reference/tools_configuration.md`.
 

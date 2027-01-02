@@ -120,8 +120,17 @@ describe.
     `background=true` `bwrap`/probe parity (non-PTY; `pty=true` rejected under `bwrap`),
     and `loopActionStop` `finalContent` propagation with mid-batch `tool_call_id`
     placeholders, typed `denialKind`, and UTF-8-safe `deniedToolStopMessage`.
-  - bounded foreground `exec` timeouts: `tools.exec.max_timeout_seconds` caps
+  - bounded foreground `exec` timeouts (`v0.9.6`): `tools.exec.max_timeout_seconds` caps
     explicit per-call overrides without changing the configured default.
+  - `v0.9.7` tool reliability & secret isolation: DuckDuckGo non-200 error reporting and
+    clean `uddg` decoding (`pkg/tools/integration/web.go`), UTF-8 rune-boundary truncation in
+    `web_fetch`, `grep_search`, and `read_file` line mode, `grep_search` incomplete/symlink
+    handling, synchronous `message` delivery outcomes (`ErrMessageQueued`, `PartialDelivery`
+    across `Manager.SendMessage` and `TelegramChannel.Send` sub-chunks, session-routed
+    multi-agent suppression/reset), `cron` execution vs notification separation
+    (`lastNotificationStatus`/`lastNotificationError`, `canAccessJob` on `action: "run"`,
+    redacted command failure details), and canonical `IsSecretPath` enforcement across all
+    filesystem and `message` media tools (`pkg/tools/shared/secret_guard.go`).
 - Upstream website and docs links are upstream references only; local `docs/` and
   package AGENTS files are authoritative for fork behavior.
 

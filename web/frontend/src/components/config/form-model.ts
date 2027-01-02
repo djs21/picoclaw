@@ -101,7 +101,7 @@ export const EMPTY_FORM: CoreConfigForm = {
   customDenyPatternsText: "",
   customAllowPatternsText: "",
   execTimeoutSeconds: "0",
-  allowCommand: true,
+  allowCommand: false,
   cronExecTimeoutMinutes: "5",
   maxTokens: "32768",
   contextWindow: "",

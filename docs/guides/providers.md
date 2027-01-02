@@ -661,7 +661,7 @@ picoclaw agent -m "Hello"
     },
     "cron": {
       "exec_timeout_minutes": 5,
-      "allow_command": true,
+      "allow_command": false,
       "command_allowed_remotes": []
     }
   },

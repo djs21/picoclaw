@@ -802,7 +802,7 @@
       "pattern_detector_result_blocked": "Blocked (matches blacklist)",
       "pattern_detector_result_no_match": "No match (will use default rules)",
       "allow_shell_execution": "Allow Scheduled Commands",
-      "allow_shell_execution_hint": "Allow scheduled tasks to run commands by default. When disabled, users must pass command_confirm=true to schedule a command task.",
+      "allow_shell_execution_hint": "Allow scheduled tasks to run shell commands when tools.exec.enabled is true.",
       "cron_exec_timeout": "Scheduled Command Timeout (minutes)",
       "cron_exec_timeout_hint": "Maximum runtime for scheduled commands. Set to 0 to disable the timeout.",
       "max_tokens": "Max Tokens",

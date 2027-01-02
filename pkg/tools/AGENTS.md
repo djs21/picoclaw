@@ -115,14 +115,24 @@ Parent: `pkg/AGENTS.md`.
   `.artifacts/` (24h) at agent startup (`pkg/agent/instance.go`).
 - `grep_search` (`pkg/tools/fs/grep_search.go`) is a pure-Go regex file search
   tool registered alongside `list_dir` in `pkg/agent/instance.go` (shares
-  `readRestrict` and `allowReadPaths`). Missing explicit paths and cancellation
-  are errors; unreadable or oversized inputs report incomplete results.
+  `readRestrict` and `allowReadPaths`). Missing explicit paths, broken/escaping
+  symlinks, and cancellation are errors; explicit allowed symlinks are resolved safely;
+  unreadable or oversized inputs report incomplete results; long matches truncate on a
+  UTF-8 rune boundary.
+- `ReadFileLinesTool` (`pkg/tools/fs/filesystem.go`) trims mid-line byte truncation on a
+  UTF-8 rune boundary (`trimIncompleteUTF8Tail`).
+- `DuckDuckGoSearchProvider` (`pkg/tools/integration/web.go`) returns non-200 HTTP
+  statuses as provider errors (with bounded response reads) and decodes `uddg` redirect
+  URLs cleanly; `WebFetchTool` truncates previews on a UTF-8 rune boundary.
+- `encodeKeyToken` (`pkg/tools/shell.go`) validates modifier token length (`c-`/`ctrl-`)
+  before indexing characters.
 - `tools.cron.allow_command` defaults to `false` in `pkg/config/defaults.go`.
 - `CronTool.ExecuteJob` (`pkg/tools/cron.go`) returns `CronJobOutcome` separating
-  `ExecutionErr` from `NotificationStatus` (`"queued"`, `"skipped"`, `"error"`) and
-  `NotificationErr` (via `msgBus.PublishOutbound` or `ResponseOutcomePublisher`), and
-  `action: "run"` reports execution and notification status without treating queued
-  outbound messages as confirmed channel delivery.
+  `ExecutionErr` (including redacted failed-command details) from `NotificationStatus`
+  (`"queued"`, `"skipped"`, `"error"`) and `NotificationErr` (via `msgBus.PublishOutbound`
+  or `ResponseOutcomePublisher`), and `action: "run"` enforces `canAccessJob` and reports
+  execution and notification status without treating queued outbound messages as confirmed
+  channel delivery.
 
 ## Work Guidance
 

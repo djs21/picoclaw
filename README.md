@@ -32,7 +32,7 @@
 > **Downstream fork:** This repository is a heavily customized downstream fork of
 > [Sipeed PicoClaw](https://github.com/sipeed/picoclaw). It keeps the upstream core and adds
 > fork-specific features such as curated workspace memory and the opt-in session notebook
-> context manager. Fork releases use their own version line, currently **v0.9.5**. Upstream
+> context manager. Fork releases use their own version line, currently **v0.9.7**. Upstream
 > website, download, and documentation links below refer to upstream PicoClaw; use this
 > README and the local `docs/` tree for this fork's behavior.
 
@@ -61,6 +61,10 @@
 > * **NOTE:** PicoClaw has recently merged many PRs. Recent builds may use 10-20MB RAM. Resource optimization is planned after feature stabilization.
 
 ## 📢 News
+
+2027-01-02 🚀 **v0.9.7 Released!** Builtin tool reliability, status accuracy, and secret-path hardening: reported non-200 HTTP errors and extracted clean `uddg` URLs in DuckDuckGo `web_search`; preserved UTF-8 rune boundaries when truncating `web_fetch` previews, `grep_search` lines, and `read_file` line-mode outputs; distinguished incomplete `grep_search` scans and resolved explicit workspace symlinks safely; propagated synchronous `message` delivery failures (`ErrMessageQueued`, `PartialDelivery` including Telegram HTML sub-chunk splits, and multi-agent reply suppression tracking); separated `cron` execution outcomes from outbound notification status (`lastNotificationStatus` / `lastNotificationError`) with `canAccessJob` enforcement on `action: "run"` and redacted command failure reasons; enforced `IsSecretPath` across `read_file`, `list_dir`, `edit_file`, `load_image`, `grep_search`, and `message` media regardless of `restrict_to_workspace` or `allow_read_paths`; and guarded `exec` `send-keys` modifier bounds.
+
+2027-01-01 🚀 **v0.9.6 Released!** Bounded per-call foreground `exec` timeouts: added `tools.exec.max_timeout_seconds` (`PICOCLAW_TOOLS_EXEC_MAX_TIMEOUT_SECONDS`) to cap explicit per-call `timeout` overrides without changing the configured default, starting timeouts after interactive approval.
 
 2026-12-31 🚀 **v0.9.5 Released!** Hardened `exec` AST safety, `bwrap` OS sandboxing, and loop-stop reporting: propagated `loopActionStop` explanations on `ToolControlBreak` with mid-batch `tool_call_id` placeholders and structured `deniedToolStopMessage` hints (typed `denialKind`, UTF-8 rune truncation, `deny patterns` guidance); added conservative quoted heredoc masking (`pkg/tools/shell_heredoc.go`, checking full pipelines, rejecting `CmdSubst` and unsafe `sed`/`sort`/`rg` flags), inline-eval `RiskUnknown` detection (`python`/`python3 -c` / `-uc` / heredoc, `node -e` / `--eval=` / `-p` / `--print=` / `-pe` / heredoc), unconditional `hardlineDenyPatterns` + `selfProtectionHardlinePatterns` (including `rm -rf /*`, `rm -r -f /`, `${HOME}/.picoclaw`), AST-first single-parse workspace path validation (including `CallExpr.Assigns`, `WordIter`, `TestClause`, `file://`, unmasked heredocs, and interpreter scripts), restored pipe-to-shell rules in `defaultDenyPatterns` plus AST `eval`/shell-sink enforcement in `guardCommand`, fixed Windows `maskedCmd` path expansion, and appended a conditional file-tools hint (`read_file`, `edit_file`, `grep_search`) to `ExecTool.Description()`. Replaced `--ro-bind / /` in `bwrap` with a minimal read-only system allowlist, `--bind <workspace> <workspace>`, `--setenv HOME <workspace>`, canonical symlink/`~/` resolution, `tools.exec.sandbox_ro_binds` / `sandbox_rw_binds` synced to `guardCommand` (secret paths remain blocked), a fail-closed startup canary probe (`ProbeBwrapSandbox`), and `background=true` `bwrap`/probe parity (non-PTY; `pty=true` fails closed under `bwrap`).
 
