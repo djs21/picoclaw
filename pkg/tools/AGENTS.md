@@ -110,7 +110,8 @@ Parent: `pkg/AGENTS.md`.
   `.artifacts/` (24h) at agent startup (`pkg/agent/instance.go`).
 - `grep_search` (`pkg/tools/fs/grep_search.go`) is a pure-Go regex file search
   tool registered alongside `list_dir` in `pkg/agent/instance.go` (shares
-  `readRestrict` and `allowReadPaths`).
+  `readRestrict` and `allowReadPaths`). Missing explicit paths and cancellation
+  are errors; unreadable or oversized inputs report incomplete results.
 - `tools.cron.allow_command` defaults to `false` in `pkg/config/defaults.go`.
 
 ## Work Guidance

@@ -81,7 +81,10 @@ func (t *GrepSearchTool) Parameters() map[string]any {
 	}
 }
 
-func (t *GrepSearchTool) Execute(_ context.Context, args map[string]any) *ToolResult {
+func (t *GrepSearchTool) Execute(ctx context.Context, args map[string]any) *ToolResult {
+	if err := ctx.Err(); err != nil {
+		return ErrorResult(err.Error()).WithError(err)
+	}
 	pattern, ok := args["pattern"].(string)
 	if !ok || strings.TrimSpace(pattern) == "" {
 		return ErrorResult("pattern is required")
@@ -129,10 +132,21 @@ func (t *GrepSearchTool) Execute(_ context.Context, args map[string]any) *ToolRe
 
 	matches := make([]string, 0, min(maxResults, 32))
 	truncated := false
+	incomplete := 0
+	unread := func(path string, err error) error {
+		if path == target {
+			return err
+		}
+		incomplete++
+		return nil
+	}
 
-	_ = filepath.WalkDir(target, func(path string, d fs.DirEntry, walkErr error) error {
+	walkErr := filepath.WalkDir(target, func(path string, d fs.DirEntry, walkErr error) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if walkErr != nil {
-			return nil
+			return unread(path, walkErr)
 		}
 		if d.IsDir() {
 			name := d.Name()
@@ -148,20 +162,27 @@ func (t *GrepSearchTool) Execute(_ context.Context, args map[string]any) *ToolRe
 			return nil
 		}
 		info, statErr := d.Info()
-		if statErr != nil || !info.Mode().IsRegular() || info.Size() > grepMaxFileBytes {
+		if statErr != nil {
+			return unread(path, statErr)
+		}
+		if !info.Mode().IsRegular() {
+			return nil
+		}
+		if info.Size() > grepMaxFileBytes {
+			incomplete++
 			return nil
 		}
 
 		f, openErr := os.Open(path)
 		if openErr != nil {
-			return nil
+			return unread(path, openErr)
 		}
 		defer f.Close()
 
 		sample := make([]byte, 512)
 		n, readErr := f.Read(sample)
 		if readErr != nil && readErr != io.EOF {
-			return nil
+			return unread(path, readErr)
 		}
 		if bytes.IndexByte(sample[:n], 0) >= 0 {
 			return nil
@@ -174,10 +195,14 @@ func (t *GrepSearchTool) Execute(_ context.Context, args map[string]any) *ToolRe
 			}
 		}
 
-		scanner := bufio.NewScanner(io.MultiReader(bytes.NewReader(sample[:n]), f))
-		scanner.Buffer(make([]byte, 0, 16*1024), 512*1024)
+		input := &io.LimitedReader{R: io.MultiReader(bytes.NewReader(sample[:n]), f), N: grepMaxFileBytes + 1}
+		scanner := bufio.NewScanner(input)
+		scanner.Buffer(make([]byte, 0, 16*1024), grepMaxFileBytes+1)
 		lineNo := 0
 		for scanner.Scan() {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			lineNo++
 			line := scanner.Text()
 			if re.MatchString(line) {
@@ -191,13 +216,31 @@ func (t *GrepSearchTool) Execute(_ context.Context, args map[string]any) *ToolRe
 				}
 			}
 		}
+		if err := scanner.Err(); err != nil {
+			return unread(path, err)
+		}
+		if input.N == 0 {
+			incomplete++
+		}
 		return nil
 	})
+	if err := ctx.Err(); err != nil {
+		return ErrorResult(err.Error()).WithError(err)
+	}
+	if walkErr != nil && walkErr != io.EOF {
+		return ErrorResult(fmt.Sprintf("search failed: %v", walkErr)).WithError(walkErr)
+	}
 
-	if len(matches) == 0 {
+	if len(matches) == 0 && incomplete == 0 {
 		return NewToolResult("No matches found.")
 	}
 	out := strings.Join(matches, "\n")
+	if incomplete > 0 {
+		if out != "" {
+			out += "\n"
+		}
+		out += fmt.Sprintf("Search incomplete: %d path(s) unreadable or over the file size limit.", incomplete)
+	}
 	if truncated {
 		out += fmt.Sprintf("\n... (capped at %d matches; refine pattern or path)", maxResults)
 	}
