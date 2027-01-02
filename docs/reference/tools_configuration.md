@@ -64,6 +64,8 @@ General settings for fetching and processing webpage content.
 
 ### DuckDuckGo
 
+Non-success HTTP responses are reported as provider errors, not as empty search results.
+
 | Config        | Type | Default | Description               |
 |---------------|------|---------|---------------------------|
 | `enabled`     | bool | true    | Enable DuckDuckGo search  |
