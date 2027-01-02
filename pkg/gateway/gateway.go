@@ -841,9 +841,13 @@ func setupCronTool(
 	}
 
 	if cronTool != nil {
-		cronService.SetOnJob(func(job *cron.CronJob) (string, error) {
-			result := cronTool.ExecuteJob(context.Background(), job)
-			return result, nil
+		cronService.SetOnJobOutcome(func(job *cron.CronJob) cron.JobExecutionOutcome {
+			outcome := cronTool.ExecuteJob(context.Background(), job)
+			return cron.JobExecutionOutcome{
+				ExecutionErr:       outcome.ExecutionErr,
+				NotificationStatus: outcome.NotificationStatus,
+				NotificationErr:    outcome.NotificationErr,
+			}
 		})
 	}
 

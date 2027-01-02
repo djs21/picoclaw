@@ -115,6 +115,11 @@ Parent: `pkg/AGENTS.md`.
   `readRestrict` and `allowReadPaths`). Missing explicit paths and cancellation
   are errors; unreadable or oversized inputs report incomplete results.
 - `tools.cron.allow_command` defaults to `false` in `pkg/config/defaults.go`.
+- `CronTool.ExecuteJob` (`pkg/tools/cron.go`) returns `CronJobOutcome` separating
+  `ExecutionErr` from `NotificationStatus` (`"queued"`, `"skipped"`, `"error"`) and
+  `NotificationErr` (via `msgBus.PublishOutbound` or `ResponseOutcomePublisher`), and
+  `action: "run"` reports execution and notification status without treating queued
+  outbound messages as confirmed channel delivery.
 
 ## Work Guidance
 

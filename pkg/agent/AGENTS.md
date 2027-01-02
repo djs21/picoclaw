@@ -52,6 +52,9 @@ Parent: `pkg/AGENTS.md`.
 - Final replies do not duplicate `message` output to the same target when it
   was confirmed, queued, or partially sent. A total failure does not suppress
   the final reply.
+- `AgentLoop.PublishResponseOutcome` (`agent_outbound.go`) reports whether a final
+  outbound reply was `"queued"`, `"skipped"` (empty or already sent), or `"error"` when
+  publishing onto `MessageBus`, while `PublishResponseIfNeeded` preserves the void wrapper.
 - `parallel_tools.go` (`isReadOnlyTool`, `runReadOnlyBatch`,
   `prefetchLeadingReadOnlyTools`) executes leading contiguous read-only tool
   batches concurrently via `errgroup` in `pipeline_execute.go` (when no hooks

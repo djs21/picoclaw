@@ -74,8 +74,17 @@ func (al *AgentLoop) messageToolForSession(sessionKey string) *tools.MessageTool
 }
 
 func (al *AgentLoop) PublishResponseIfNeeded(ctx context.Context, channel, chatID, sessionKey, response string) {
+	_, _ = al.PublishResponseOutcome(ctx, channel, chatID, sessionKey, response)
+}
+
+// PublishResponseOutcome sends response to the outbound bus if needed and reports
+// whether the notification was "queued", "skipped", or failed ("error").
+func (al *AgentLoop) PublishResponseOutcome(
+	ctx context.Context,
+	channel, chatID, sessionKey, response string,
+) (string, error) {
 	if response == "" {
-		return
+		return "skipped", nil
 	}
 
 	alreadySentToSameChat := false
@@ -99,7 +108,7 @@ func (al *AgentLoop) PublishResponseIfNeeded(ctx context.Context, channel, chatI
 			"Skipped duplicate outbound to message tool target",
 			map[string]any{"channel": channel, "chat_id": chatID},
 		)
-		return
+		return "skipped", nil
 	}
 
 	msg := bus.OutboundMessage{
@@ -111,13 +120,25 @@ func (al *AgentLoop) PublishResponseIfNeeded(ctx context.Context, channel, chatI
 		msg.ContextUsage = computeContextUsage(al.agentForSession(sessionKey), sessionKey)
 	}
 	markFinalOutbound(&msg)
-	al.bus.PublishOutbound(ctx, msg)
+	if al.bus == nil {
+		return "error", errors.New("outbound message bus is not configured")
+	}
+	if err := al.bus.PublishOutbound(ctx, msg); err != nil {
+		logger.WarnCF("agent", "Failed to publish outbound response",
+			map[string]any{
+				"channel": channel,
+				"chat_id": chatID,
+				"error":   err.Error(),
+			})
+		return "error", err
+	}
 	logger.InfoCF("agent", "Published outbound response",
 		map[string]any{
 			"channel":     channel,
 			"chat_id":     chatID,
 			"content_len": len(response),
 		})
+	return "queued", nil
 }
 
 func (al *AgentLoop) targetReasoningChannelID(channelName string) (chatID string) {
