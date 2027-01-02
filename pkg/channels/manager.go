@@ -97,11 +97,11 @@ type Manager struct {
 	httpServer                *http.Server
 	httpListeners             []net.Listener
 	mu                        sync.RWMutex
-	placeholders              sync.Map          // "channel:chatID" → placeholderID (string)
-	typingStops               sync.Map          // "channel:chatID" → func()
-	reactionUndos             sync.Map          // "channel:chatID" → reactionEntry
-	streamActive              sync.Map          // streamSuppressionKey → true (set when streamer.Finalize sent the message)
-	streamAuxiliaryTombstones sync.Map          // streamSuppressionKey → time.Time (drops late auxiliary messages after stream final)
+	placeholders              sync.Map // "channel:chatID" → placeholderID (string)
+	typingStops               sync.Map // "channel:chatID" → func()
+	reactionUndos             sync.Map // "channel:chatID" → reactionEntry
+	streamActive              sync.Map // streamSuppressionKey → true (set when streamer.Finalize sent the message)
+	streamAuxiliaryTombstones sync.Map // streamSuppressionKey → time.Time (drops late auxiliary messages after stream final)
 	disconnectWarnMu          sync.Mutex
 	disconnectWarnedAt        map[string]time.Time
 	channelHashes             map[string]string // channel name → config hash
@@ -2082,15 +2082,15 @@ func (m *Manager) UnregisterChannel(name string) {
 }
 
 type partialTextDeliveryError struct {
- confirmed, total int
- err error
+	confirmed, total int
+	err              error
 }
 
 func (e *partialTextDeliveryError) Error() string {
- return fmt.Sprintf("partial text delivery: %d of %d chunks confirmed; do not resend the whole message: %v", e.confirmed, e.total, e.err)
+	return fmt.Sprintf("partial text delivery: %d of %d chunks confirmed; do not resend the whole message: %v", e.confirmed, e.total, e.err)
 }
 
-func (e *partialTextDeliveryError) Unwrap() error { return e.err }
+func (e *partialTextDeliveryError) Unwrap() error         { return e.err }
 func (e *partialTextDeliveryError) PartialDelivery() bool { return true }
 
 // SendMessage sends an outbound message synchronously through the channel
