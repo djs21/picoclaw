@@ -45,7 +45,9 @@ See [Sensitive Data Filtering](../security/sensitive_data_filtering.md) for full
 Web tools are used for web search and fetching.
 
 ### Web Fetcher
-General settings for fetching and processing webpage content.
+General settings for fetching and processing webpage content. The `maxChars`
+preview argument limits text by bytes before the truncation notice; the preview
+ends at a complete UTF-8 character.
 
 | Config              | Type   | Default       | Description                                                                                   |
 |---------------------|--------|---------------|-----------------------------------------------------------------------------------------------|
